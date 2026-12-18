@@ -71,3 +71,14 @@ html,body{margin:0;padding:0;background:#eef0ff}
   .sg-search{width:auto;flex:1}.sg-org span{display:none}
 }
 @media(prefers-reduced-motion:reduce){.sg-appshell *{animation:none!important;transition:none!important}}
+
+/* Interconnected clickable cards */
+.sg-clickable{cursor:pointer;position:relative;transition:transform .18s ease,box-shadow .18s ease}
+.sg-clickable:hover{transform:translateY(-3px);box-shadow:0 16px 36px rgba(80,50,180,.16)}
+.sg-clickable:active{transform:translateY(-1px) scale(.995)}
+.sg-clickable:focus-visible{outline:3px solid rgba(124,58,237,.55);outline-offset:2px}
+.sg-clickable::after{content:"↗";position:absolute;top:10px;right:12px;font-size:13px;font-weight:700;color:#7c3aed;opacity:0;transform:translate(-3px,3px);transition:.18s;pointer-events:none;z-index:3}
+.sg-clickable:hover::after,.sg-clickable:focus-visible::after{opacity:.85;transform:none}
+.sg-flash{animation:sgFlash 2.4s ease both!important;border-radius:18px}
+@keyframes sgFlash{0%,60%{box-shadow:0 0 0 4px rgba(124,58,237,.65),0 18px 44px rgba(124,58,237,.3)}100%{box-shadow:0 0 0 0 rgba(124,58,237,0)}}
+@media(prefers-reduced-motion:reduce){.sg-clickable{transition:none}.sg-clickable:hover{transform:none}.sg-flash{animation:none!important;box-shadow:0 0 0 3px rgba(124,58,237,.6)}}

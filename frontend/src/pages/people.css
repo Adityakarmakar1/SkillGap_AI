@@ -195,3 +195,25 @@
 @media(max-width:560px){.ppl-grid4{grid-template-columns:1fr}.ppl-filters{grid-template-columns:1fr}
   .ppl-actions{justify-content:stretch}.ppl-actions .ppl-btn{flex:1;justify-content:center}.ppl-card{padding:17px}}
 @media(prefers-reduced-motion:reduce){.ppl *,.ppl-plan *{animation:none!important;transition:none!important}}
+
+/* interconnected cards */
+.ppl-rowlink{cursor:pointer}
+.ppl-cellbtn{font:inherit;border:0;cursor:pointer;transition:transform .15s ease,box-shadow .15s ease}
+.ppl-cellbtn:hover{transform:translateY(-1px);box-shadow:0 6px 16px rgba(80,50,180,.18)}
+.ppl-rolebtn{font:inherit;font-weight:700;color:#6d28d9;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+.ppl-rolebtn:hover{text-decoration:underline}
+.ppl-celllink{cursor:pointer;border-radius:10px}
+.ppl-celllink:hover{background:rgba(243,239,255,.8)}
+.ppl-activefilter{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#f5f1ff;
+  border:1px solid rgba(124,58,237,.18);color:#3b3470;border-radius:14px;padding:11px 16px;margin-bottom:14px;font-size:13.5px}
+.ppl-activefilter button{font:inherit;font-weight:700;color:#7c3aed;background:none;border:0;cursor:pointer;white-space:nowrap}
+.ppl-activefilter button:hover{text-decoration:underline}
+.ppl-viewall{background:none;border:0;color:#7c3aed;font-weight:700;font-size:13.5px;cursor:pointer;white-space:nowrap}
+.ppl-viewall:hover{text-decoration:underline}
+.ppl-gapitem.sg-clickable::after,.ppl-doclist li.sg-clickable::after,.ppl-assess li.sg-clickable::after,
+.ppl-planitem.sg-clickable::after,.ppl-bigring.sg-clickable::after{display:none}
+.ppl-gapitem.sg-clickable{border-radius:12px;padding-left:8px;padding-right:8px}
+.ppl-gapitem.sg-clickable:hover{box-shadow:none;background:#fff5f7;transform:none}
+.ppl-doclist li.sg-clickable:hover,.ppl-assess li.sg-clickable:hover{box-shadow:0 8px 20px rgba(80,50,180,.12)}
+.ppl-bigring.sg-clickable{border-radius:50%}
+.ppl-bigring.sg-clickable:hover{box-shadow:0 12px 28px rgba(80,50,180,.18)}

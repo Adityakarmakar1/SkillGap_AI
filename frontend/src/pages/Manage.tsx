@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { get, post, put, toast, errToast, type Any } from '../api';
-import { Btn, Input, Select, Field, Modal, Loading, ErrorBox, Badge, useFetch, asList, LEVELS, Textarea } from '../ui';
+import { Btn, Input, Select, Field, Modal, Loading, ErrorBox, Badge, useFetch, asList, LEVELS, Textarea, clickProps, stop, scrollFlash } from '../ui';
 import { PlanList } from './People';
 import './manage.css';
 
@@ -35,6 +35,11 @@ const I = {
   tag: ic(<><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9Z" /><circle cx="8" cy="8" r="1.6" /></>, 19),
   list: ic(<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" />, 18),
 };
+/* clickProps, but keyboard activation only when the card itself is focused
+   (Enter/Space on inner buttons/selects must not also trigger the card). */
+const cp = (fn: () => void, label: string) => { const p = clickProps(fn, label);
+  return { ...p, onKeyDown: (e: Any) => { if (e.target === e.currentTarget) p.onKeyDown(e); } }; };
+const slug = (v: Any) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const initials = (n: string) => (n || '?').split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
 
 function useCountUp(target: number, ms = 1100) {
@@ -48,9 +53,10 @@ function useCountUp(target: number, ms = 1100) {
   }, [target, ms]);
   return v;
 }
-function Stat({ p, tint, icon, value, suffix = '', label, sub, delay = 0 }: Any) {
+function Stat({ p, tint, icon, value, suffix = '', label, sub, delay = 0, onClick, destLabel }: Any) {
   const n = useCountUp(value ?? 0);
-  return <div className={`${p}-stat ${p}-t${tint}`} style={{ animationDelay: `${delay}s` }}>
+  return <div className={`${p}-stat ${p}-t${tint}${onClick ? ' sg-clickable' : ''}`} style={{ animationDelay: `${delay}s` }}
+    {...(onClick ? cp(onClick, destLabel || label) : {})}>
     <span className={`${p}-staticon`}>{icon}</span>
     <div><div className={`${p}-statnum`}>{value == null ? '—' : `${n}${suffix}`}</div>
       <div className={`${p}-statlabel`}>{label}</div>{sub && <div className={`${p}-statsub`}>{sub}</div>}</div></div>;
@@ -192,7 +198,7 @@ const levelBars = (d: string) => {
       fill={i < filled ? '#a855f7' : '#e9d5ff'} />)}</svg>;
 };
 
-export function Training({ user }: Any) {
+export function Training({ user, go, params }: Any) {
   const emps = useFetch(() => get('/employees'));
   const res = useFetch(() => get('/learning-resources').catch(() => []));
   const own = user.role === 'employee' ? String(user.employee_id ?? user.id) : '';
@@ -200,11 +206,24 @@ export function Training({ user }: Any) {
   const [showRes, setShowRes] = useState(false); const [filter, setFilter] = useState('all');
   const plans = useFetch(() => sel ? get(`/employees/${sel}/learning-plans`) : Promise.resolve([]), [sel]);
   const resources = asList(res.data).filter((r: Any) => filter === 'all' || resKind(r.type) === filter);
+  const selName = asList(emps.data).find((e: Any) => String(e.id) === String(sel))?.full_name;
+  /* Deep links: planEmpId preselects + loads that person's plan; skill/section land on resources. */
+  useEffect(() => {
+    if (!params) return;
+    if (params.planEmpId != null) {
+      setDraft(String(params.planEmpId)); setSel(String(params.planEmpId));
+      scrollFlash('trn-plan', 500);
+    } else if (params.skill) { setFilter('all'); scrollFlash('trn-res-' + slug(params.skill), 650); }
+    else if (params.section) scrollFlash('trn-' + params.section, 450);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params]);
   return <div className="trn-page">
     <Hero p="trn" plain="Training" grad="Plans" art={<TrainingArt />}
       sub="Personal learning plans that target each person's biggest gaps first, plus your library of courses and resources." />
-    <section className="trn-card">
-      <div className="trn-planrow">
+    <section className="trn-card" id="trn-plan">
+      <div className="trn-planrow sg-clickable"
+        {...cp(sel ? () => go('People', { empId: Number(sel) }) : () => go('People', { people: 'all' }),
+          sel ? `Go to ${selName || 'this person'} in People` : 'Go to People to choose a person')}>
         <span className="trn-headicon">{I.people}</span>
         <div className="trn-grow"><div className="trn-cardhead"><h2>View a person's plan</h2></div>
           <p style={{ fontSize: 13.5, color: '#5b5480', marginTop: 2 }}>
@@ -212,18 +231,19 @@ export function Training({ user }: Any) {
               : 'Choose a team member to see their personalized training plan.'}</p></div>
         {user.role !== 'employee' && <>
           <div className="trn-selectwrap">{I.person}
-            <select className="trn-select" value={draft} onChange={e => setDraft(e.target.value)} aria-label="Choose a person">
+            <select className="trn-select" value={draft} onClick={stop} onChange={e => setDraft(e.target.value)} aria-label="Choose a person">
               <option value="">Choose a person…</option>
               {asList(emps.data).map((e: Any) => <option key={e.id} value={e.id}>{e.full_name}{e.department ? ` (${e.department})` : ''}</option>)}
             </select></div>
-          <button className="trn-btn" disabled={!draft} onClick={() => setSel(draft)}>View Plan {I.arrow}</button></>}
+          <button className="trn-btn" disabled={!draft} onClick={e => { stop(e); setSel(draft); scrollFlash('trn-plan', 120); }}>View Plan {I.arrow}</button></>}
       </div>
       {sel
         ? <div className="trn-plandisplay">{plans.loading ? <Loading />
             : <PlanList plans={asList(plans.data)} canEdit={user.role !== 'employee'} reload={plans.reload} />}</div>
-        : <EmptyBox p="trn" title="No person chosen yet" hint="Plans are created from a person's profile, based on their confirmed gaps." />}
+        : <div className="sg-clickable" {...cp(() => go('People', { people: 'all' }), 'Go to People to choose a person')}>
+            <EmptyBox p="trn" title="No person chosen yet" hint="Plans are created from a person's profile, based on their confirmed gaps." /></div>}
     </section>
-    <div className="trn-reshead" style={{ animation: 'mgUp .6s .1s ease both' }}>
+    <div className="trn-reshead" id="trn-resources" style={{ animation: 'mgUp .6s .1s ease both' }}>
       <span className="trn-resicon">{I.book}</span>
       <div><h2>Learning Resources</h2><p>A curated library of courses and resources to close skill gaps across your team.</p></div>
       <span className="trn-sp" />
@@ -235,16 +255,19 @@ export function Training({ user }: Any) {
     </div>
     {res.loading ? <Loading /> : resources.length
       ? <ul className="trn-resgrid" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-          {resources.map((r: Any, i: number) => <li key={r.id} className="trn-rescard" style={{ animationDelay: `${Math.min(i, 10) * 0.06}s` }}>
+          {resources.map((r: Any, i: number) => <li key={r.id} id={`trn-res-${slug(r.skill_name || r.title)}`}
+            className="trn-rescard sg-clickable" style={{ animationDelay: `${Math.min(i, 10) * 0.06}s` }}
+            {...cp(() => go('Skills Library', { skill: r.skill_name || r.title }),
+              `Go to ${r.skill_name || r.title} in the Skills Library`)}>
             <SkillBadge p="trn" name={r.skill_name || r.title} />
             <div style={{ minWidth: 0 }}>
               <p className="trn-restitle">{r.url
-                ? <a href={r.url} target="_blank" rel="noreferrer">{r.title}</a> : r.title}</p>
+                ? <a href={r.url} target="_blank" rel="noreferrer" onClick={stop}>{r.title}</a> : r.title}</p>
               <p className="trn-resmeta">{r.skill_name && <b>{r.skill_name}</b>}
                 {[typeLabel(r.type), r.duration, r.difficulty].filter(Boolean).map((m: string) => <span key={m}> · {m}</span>)}</p>
             </div>{levelBars(r.difficulty)}</li>)}
         </ul>
-      : <section className="trn-card"><EmptyBox p="trn"
+      : <section className="trn-card sg-clickable" {...cp(() => setShowRes(true), 'Add a learning resource')}><EmptyBox p="trn"
           title={asList(res.data).length ? 'Nothing in this category yet' : 'No resources yet'}
           hint="Add courses, videos or reading that plans can recommend." /></section>}
     {showRes && <SimpleForm title="Add a learning resource" close={() => setShowRes(false)}
@@ -267,24 +290,42 @@ export function SimpleForm({ title, fields, submit, close, initial = {} }: Any) 
 }
 
 /* Assessments */
-export function Assessments({ user }: Any) {
+export function Assessments({ user, go, params }: Any) {
   const list = useFetch(() => get('/assessments'));
   const emps = useFetch(() => get('/employees').catch(() => []));
   const [create, setCreate] = useState(false); const [assign, setAssign] = useState<Any>(null);
   const [attempt, setAttempt] = useState<Any>(null); const [answers, setAnswers] = useState<Any>({});
   const [result, setResult] = useState<Any>(null); const [menu, setMenu] = useState<Any>(null);
-  const [refresh, setRefresh] = useState(0);
+  const [refresh, setRefresh] = useState(0); const [attemptFilter, setAttemptFilter] = useState('all');
   /* No org-wide attempts endpoint exists; attempts are listable per employee
      (GET /employees/{id}/assessments, status: assigned | scored | needs_human_review). */
   const attempts = useFetch(async () => {
     const es = asList(emps.data); if (!es.length) return [];
     const all = await Promise.all(es.map((e: Any) => get(`/employees/${e.id}/assessments`).catch(() => [])));
-    return all.flatMap((x: Any) => asList(x));
+    return all.flatMap((x: Any, i: number) => asList(x).map((a: Any) =>
+      ({ ...a, employee_id: es[i].id, employee_name: es[i].full_name })));
   }, [emps.data, refresh]);
   const rows = asList(attempts.data);
   const inProgress = rows.filter((a: Any) => a.status === 'assigned').length;
   const needsReview = rows.filter((a: Any) => a.status === 'needs_human_review').length;
   const completed = rows.filter((a: Any) => a.status === 'scored' || a.status === 'needs_human_review').length;
+  const shownAttempts = rows.filter((a: Any) => attemptFilter === 'all' ? true
+    : attemptFilter === 'completed' ? (a.status === 'scored' || a.status === 'needs_human_review')
+    : a.status === attemptFilter);
+  const goAttempts = (f: string) => { setAttemptFilter(f); scrollFlash('asm-attempts', 80); };
+  const statusLabel = (st: string) => st === 'assigned' ? 'In progress'
+    : st === 'needs_human_review' ? 'Needs review' : st === 'scored' ? 'Completed' : st;
+  /* Deep links: status filters the attempts list; section/skill land on the right row. */
+  useEffect(() => {
+    if (!params) return;
+    if (params.status) {
+      const map: Any = { in_progress: 'assigned', assigned: 'assigned', completed: 'completed',
+        scored: 'completed', needs_review: 'needs_human_review', needs_human_review: 'needs_human_review' };
+      setAttemptFilter(map[params.status] || 'all'); scrollFlash('asm-attempts', 600);
+    } else if (params.skill) scrollFlash('asm-row-' + slug(params.skill), 600);
+    else if (params.section) scrollFlash('asm-' + params.section, 500);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params]);
   const startAttempt = async (attemptId: number) => {
     try { setAttempt(await get(`/assessment-attempts/${attemptId}`)); setAnswers({}); setResult(null); } catch (e) { errToast(e); }
   };
@@ -293,15 +334,19 @@ export function Assessments({ user }: Any) {
       sub="Short checks that verify a skill fairly — multiple-choice and real-work scenarios. Open answers are flagged for a human to review." />
     <div className="asm-stats">
       <Stat p="asm" tint={0} icon={I.layers} value={list.loading ? null : asList(list.data).length}
-        label="Total Assessments" sub="available to assign" />
+        label="Total Assessments" sub="available to assign"
+        onClick={() => scrollFlash('asm-list', 60)} destLabel="See available assessments below" />
       <Stat p="asm" tint={1} icon={I.people} value={attempts.loading ? null : inProgress}
-        label="In Progress" sub="assigned, not yet submitted" delay={0.07} />
+        label="In Progress" sub="assigned, not yet submitted" delay={0.07}
+        onClick={() => goAttempts('assigned')} destLabel="See attempts in progress" />
       <Stat p="asm" tint={2} icon={I.check} value={attempts.loading ? null : completed}
-        label="Completed" sub="submitted attempts" delay={0.14} />
+        label="Completed" sub="submitted attempts" delay={0.14}
+        onClick={() => goAttempts('completed')} destLabel="See completed attempts" />
       <Stat p="asm" tint={3} icon={I.flag} value={attempts.loading ? null : needsReview}
-        label="Needs Review" sub="written answers awaiting review" delay={0.21} />
+        label="Needs Review" sub="written answers awaiting review" delay={0.21}
+        onClick={() => goAttempts('needs_human_review')} destLabel="See attempts needing review" />
     </div>
-    <section className="asm-card" style={{ animationDelay: '.15s' }}>
+    <section className="asm-card" id="asm-list" style={{ animationDelay: '.15s' }}>
       <div className="asm-cardhead">
         <span className="asm-headicon">{I.clip}</span>
         <div><h2>Available Assessments</h2><p>Assess and validate skills with flexible, role-relevant checks.</p></div>
@@ -311,36 +356,83 @@ export function Assessments({ user }: Any) {
       <ErrorBox error={list.error} retry={list.reload} />
       {list.loading ? <Loading /> : asList(list.data).length
         ? <ul className="asm-rows" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-            {asList(list.data).map((a: Any, i: number) => <li key={a.id} className="asm-row" style={{ animationDelay: `${Math.min(i, 10) * 0.06}s` }}>
+            {asList(list.data).map((a: Any, i: number) => <li key={a.id} id={`asm-row-${slug(a.skill_name || a.title)}`}
+              className="asm-row sg-clickable" style={{ animationDelay: `${Math.min(i, 10) * 0.06}s` }}
+              {...cp(a.skill_name ? () => go('Skills Library', { skill: a.skill_name })
+                  : () => user.role !== 'employee' && setAssign(a),
+                a.skill_name ? `Go to ${a.skill_name} in the Skills Library` : `Assign ${a.title}`)}>
               <SkillBadge p="asm" name={a.skill_name || a.title} />
               <div style={{ minWidth: 0 }}>
                 <p className="asm-rowtitle">{a.title}</p>
                 <div className="asm-rowmeta">
-                  {a.skill_name && <span className="asm-chip asm-chip-skill">{a.skill_name}</span>}
+                  {a.skill_name && <button type="button" className="asm-chip asm-chip-skill asm-chipbtn"
+                    onClick={e => { stop(e); go('Skills Library', { skill: a.skill_name }); }}
+                    title={`Go to ${a.skill_name} in the Skills Library`}>{a.skill_name}</button>}
                   <span className="asm-chip">{LEVELS[a.level] || a.level}</span>
                   <span className="asm-qcount">{I.list}{a.question_count} questions</span>
                 </div></div>
               <span className="asm-sp" />
-              {user.role !== 'employee' && <button className="asm-pillbtn" onClick={() => setAssign(a)}>{I.people} Assign to someone</button>}
+              {user.role !== 'employee' && <button className="asm-pillbtn" onClick={e => { stop(e); setAssign(a); }}>{I.people} Assign to someone</button>}
               <span className="asm-kebabwrap">
                 <button className="asm-kebab" aria-label={`More actions for ${a.title}`}
-                  onClick={() => setMenu(menu === a.id ? null : a.id)}>{I.kebab}</button>
+                  onClick={e => { stop(e); setMenu(menu === a.id ? null : a.id); }}>{I.kebab}</button>
                 {menu === a.id && <span className="asm-menu">
-                  {user.role !== 'employee' && <button onClick={() => { setMenu(null); setAssign(a); }}>Assign to someone</button>}
-                  <button onClick={() => { setMenu(null); toast(`${a.title} · ${a.skill_name || ''} · ${LEVELS[a.level] || a.level} · ${a.question_count} questions${a.version ? ` · version ${a.version}` : ''}`); }}>View details</button>
+                  {user.role !== 'employee' && <button onClick={e => { stop(e); setMenu(null); setAssign(a); }}>Assign to someone</button>}
+                  <button onClick={e => { stop(e); setMenu(null); toast(`${a.title} · ${a.skill_name || ''} · ${LEVELS[a.level] || a.level} · ${a.question_count} questions${a.version ? ` · version ${a.version}` : ''}`); }}>View details</button>
                 </span>}</span>
             </li>)}
           </ul>
-        : <EmptyBox p="asm" title="No assessments yet" hint="Create one to verify a skill instead of guessing." />}
+        : <div className={user.role !== 'employee' ? 'sg-clickable' : ''}
+            {...(user.role !== 'employee' ? cp(() => setCreate(true), 'Create an assessment') : {})}>
+            <EmptyBox p="asm" title="No assessments yet" hint="Create one to verify a skill instead of guessing." /></div>}
+    </section>
+    <section className="asm-card" id="asm-attempts" style={{ animationDelay: '.22s' }}>
+      <div className="asm-cardhead">
+        <span className="asm-headicon">{I.people}</span>
+        <div><h2>Attempts</h2><p>Who has been assigned what, and where each attempt stands. Click a person to open them.</p></div>
+        <span className="asm-sp" />
+        <span className="asm-filterrow" role="tablist" aria-label="Filter attempts">
+          {[['all', 'All'], ['assigned', 'In progress'], ['completed', 'Completed'], ['needs_human_review', 'Needs review']]
+            .map(([k, label]) => <button key={k} role="tab" aria-selected={attemptFilter === k}
+              className={`asm-filterbtn${attemptFilter === k ? ' on' : ''}`}
+              onClick={() => setAttemptFilter(k)}>{label}</button>)}
+        </span>
+      </div>
+      {attempts.loading ? <Loading /> : shownAttempts.length
+        ? <ul className="asm-rows" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+            {shownAttempts.map((a: Any, i: number) => <li key={a.attempt_id ?? i}
+              className="asm-row sg-clickable" style={{ animationDelay: `${Math.min(i, 10) * 0.06}s` }}
+              {...cp(() => go('People', { empId: a.employee_id }),
+                `Go to ${a.employee_name || 'this person'} in People`)}>
+              <span className="asm-ava">{initials(a.employee_name || '?')}</span>
+              <div style={{ minWidth: 0 }}>
+                <p className="asm-rowtitle">{a.employee_name}</p>
+                <div className="asm-rowmeta">
+                  <span>{a.title}</span>
+                  {a.skill_name && <span className="asm-chip asm-chip-skill">{a.skill_name}</span>}
+                  <span className="asm-chip">{statusLabel(a.status)}</span>
+                  {a.score != null && <span className="asm-qcount">{Math.round(a.score)}%</span>}
+                </div></div>
+              <span className="asm-sp" />
+              <button className="asm-pillbtn" onClick={e => { stop(e); startAttempt(a.attempt_id); }}>
+                {a.status === 'assigned' ? 'Open attempt' : 'View attempt'}</button>
+            </li>)}
+          </ul>
+        : <EmptyBox p="asm" title={rows.length ? 'No attempts with this status' : 'No attempts yet'}
+            hint={rows.length ? 'Try a different filter above.' : 'Assign an assessment above and attempts will appear here.'} />}
     </section>
     {assign && <Modal title={`Assign “${assign.title}”`} onClose={() => setAssign(null)}>
       <p className="text-sm text-slate-600 mb-3">Choose who should take it. You can also open it straight away to try it yourself.</p>
       <div className="space-y-2 max-h-72 overflow-auto">{asList(emps.data).map((e: Any) =>
-        <div key={e.id} className="asm-assignrow">
+        <div key={e.id} className="asm-assignrow sg-clickable"
+          {...cp(async () => { try {
+            const r = await post(`/assessments/${assign.id}/assign`, { employee_id: e.id });
+            toast(`Assigned to ${e.full_name}`); setAssign(null); setRefresh(x => x + 1); if (r.attempt_id) startAttempt(r.attempt_id);
+          } catch (err) { errToast(err); } }, `Assign to ${e.full_name}`)}>
           <span className="asm-ava">{initials(e.full_name)}</span>
           <span style={{ fontWeight: 600, color: '#241055', fontSize: 14 }}>{e.full_name}</span>
           <span className="asm-sp" />
-          <Btn onClick={async () => { try {
+          <Btn onClick={async (ev: Any) => { stop(ev); try {
             const r = await post(`/assessments/${assign.id}/assign`, { employee_id: e.id });
             toast(`Assigned to ${e.full_name}`); setAssign(null); setRefresh(x => x + 1); if (r.attempt_id) startAttempt(r.attempt_id);
           } catch (err) { errToast(err); } }}>Assign</Btn></div>)}</div></Modal>}
@@ -409,7 +501,7 @@ const catIcon = (cat: string) => {
   if (s.includes('devops') || s.includes('cloud') || s.includes('infra')) return I.layers;
   return I.code;
 };
-export function SkillsLibrary() {
+export function SkillsLibrary({ go, params }: Any) {
   const skills = useFetch(() => get('/skills'));
   const cats = useFetch(() => get('/skill-categories').catch(() => []));
   const [q, setQ] = useState(''); const [add, setAdd] = useState(false); const [addCat, setAddCat] = useState(false);
@@ -430,18 +522,40 @@ export function SkillsLibrary() {
     ...asList(cats.data).map((c: Any) => typeof c === 'string' ? c : c.name).filter(Boolean)]);
   const withAliases = all.filter((s: Any) => (Array.isArray(s.aliases) ? s.aliases.length : s.aliases)).length;
   const standardized = all.length ? Math.round(100 * withAliases / all.length) : 0;
+  const firstCat = Object.keys(grouped)[0];
+  /* Deep links: skill/q set the search + expand + flash the card; category expands + flashes. */
+  useEffect(() => {
+    if (!params || skills.loading) return;
+    if (params.skill) {
+      setQ(params.skill);
+      const hit = all.find((x: Any) => x.name?.toLowerCase() === String(params.skill).toLowerCase());
+      if (hit) setClosed((c: Any) => ({ ...c, [hit.category || 'Other']: false }));
+      scrollFlash('lib-skill-' + slug(params.skill), 650);
+    } else if (params.q) { setQ(params.q); scrollFlash('lib-list', 550); }
+    else if (params.category) {
+      setClosed((c: Any) => ({ ...c, [params.category]: false }));
+      scrollFlash('lib-cat-' + slug(params.category), 600);
+    } else if (params.section) scrollFlash('lib-' + params.section, 500);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params, skills.loading]);
   return <div className="lib-page">
     <Hero p="lib" plain="Skills" grad="Library" art={<LibraryArt />}
       sub="The shared list of skills your organisation tracks, grouped by category. “Also called” names help us spot the same skill written differently on resumes." />
     <div className="lib-stats">
-      <Stat p="lib" tint={0} icon={I.layers} value={skills.loading ? null : all.length} label="Total Skills" />
-      <Stat p="lib" tint={1} icon={I.grid} value={skills.loading ? null : catNames.size} label="Categories" delay={0.07} />
+      <Stat p="lib" tint={0} icon={I.layers} value={skills.loading ? null : all.length} label="Total Skills"
+        onClick={() => { setQ(''); scrollFlash('lib-list', 80); }} destLabel="See all skills below" />
+      <Stat p="lib" tint={1} icon={I.grid} value={skills.loading ? null : catNames.size} label="Categories" delay={0.07}
+        onClick={() => { setQ(''); if (firstCat) { setClosed((c: Any) => ({ ...c, [firstCat]: false }));
+          scrollFlash('lib-cat-' + slug(firstCat), 150); } else scrollFlash('lib-list', 80); }}
+        destLabel="Jump to the first skill category" />
       <Stat p="lib" tint={2} icon={I.people} value={mapped.loading ? null : (mapped.data ?? 0)}
-        label="Mapped Roles" sub="roles with skills mapped" delay={0.14} />
+        label="Mapped Roles" sub="roles with skills mapped" delay={0.14}
+        onClick={() => go('Role Requirements', { section: 'yours' })} destLabel="Go to Role Requirements" />
       <Stat p="lib" tint={3} icon={I.trend} value={skills.loading ? null : standardized} suffix="%"
-        label="Standardized" sub="skills with “also called” names" delay={0.21} />
+        label="Standardized" sub="skills with “also called” names" delay={0.21}
+        onClick={() => { setQ(''); scrollFlash('lib-list', 80); }} destLabel="See standardized skills below" />
     </div>
-    <div className="lib-toolbar">
+    <div className="lib-toolbar" id="lib-list">
       <div className="lib-searchwrap">{I.search}
         <input className="lib-search" placeholder="Search skills…" aria-label="Search skills"
           value={q} onChange={e => setQ(e.target.value)} /></div>
@@ -453,7 +567,7 @@ export function SkillsLibrary() {
     {skills.loading ? <Loading /> : rows.length
       ? Object.entries(grouped).map(([cat, items]: Any, ci: number) => {
           const isClosed = !q && !!closed[cat];
-          return <section key={cat} className={`lib-cat lib-cat${ci % 5}${isClosed ? ' closed' : ''}`}
+          return <section key={cat} id={`lib-cat-${slug(cat)}`} className={`lib-cat lib-cat${ci % 5}${isClosed ? ' closed' : ''}`}
             style={{ animationDelay: `${Math.min(ci, 6) * 0.07}s` }}>
             <button className="lib-cathead" aria-expanded={!isClosed}
               onClick={() => setClosed({ ...closed, [cat]: !closed[cat] })}>
@@ -462,27 +576,33 @@ export function SkillsLibrary() {
               <span className="lib-chev">{I.chev}</span></button>
             <div className="lib-catbody"><div className="lib-catinner">
               <ul className="lib-skillgrid" style={{ listStyle: 'none', margin: 0 }}>
-                {items.map((s: Any, i: number) => <li key={s.id} className="lib-skill"
-                  style={{ animationDelay: `${Math.min(i, 9) * 0.05}s` }}>
+                {items.map((s: Any, i: number) => <li key={s.id} id={`lib-skill-${slug(s.name)}`}
+                  className="lib-skill sg-clickable" style={{ animationDelay: `${Math.min(i, 9) * 0.05}s` }}
+                  {...cp(() => go('Role Requirements', { skill: s.name }),
+                    `Go to roles that use ${s.name}`)}>
                   <SkillBadge p="lib" name={s.name} />
                   <div style={{ minWidth: 0 }}>
                     <p className="lib-skillname">{s.name}</p>
                     <p className="lib-skillsub">{s.name} ({s.category || 'Other'})</p>
                     {s.description && <p className="lib-skilldesc">{s.description}</p>}
-                    {!!s.aliases?.length && <p className="lib-alias">Also called: {Array.isArray(s.aliases) ? s.aliases.join(', ') : s.aliases}</p>}
+                    {!!s.aliases?.length && <p className="lib-alias">Also called: {(Array.isArray(s.aliases) ? s.aliases : [s.aliases])
+                      .map((al: string) => <button key={al} type="button" className="lib-aliaschip"
+                        onClick={e => { stop(e); setQ(al); }} title={`Search for ${al}`}>{al}</button>)}</p>}
                   </div>
                   <span className="lib-kebabwrap">
                     <button className="lib-kebab" aria-label={`More actions for ${s.name}`}
-                      onClick={() => setMenu(menu === s.id ? null : s.id)}>{I.kebab}</button>
+                      onClick={e => { stop(e); setMenu(menu === s.id ? null : s.id); }}>{I.kebab}</button>
                     {menu === s.id && <span className="lib-menu">
-                      <button onClick={() => { setMenu(null); setDetail(s); }}>View details</button>
-                      <button onClick={() => { setMenu(null); setQ(s.name); }}>Search this skill</button>
+                      <button onClick={e => { stop(e); setMenu(null); setDetail(s); }}>View details</button>
+                      <button onClick={e => { stop(e); setMenu(null); go('Role Requirements', { skill: s.name }); }}>Roles using this skill</button>
+                      <button onClick={e => { stop(e); setMenu(null); setQ(s.name); }}>Search this skill</button>
                     </span>}</span>
                 </li>)}
               </ul>
             </div></div>
           </section>; })
-      : <section className="lib-card"><EmptyBox p="lib" title="No skills found"
+      : <section className="lib-card sg-clickable" {...cp(() => setAdd(true), 'Add a skill')}>
+          <EmptyBox p="lib" title="No skills found"
           hint="Add the skills that matter for your roles." /></section>}
     {detail && <Modal title={detail.name} onClose={() => setDetail(null)}>
       <div style={{ display: 'flex', gap: 14, alignItems: 'center', marginBottom: 8 }}>
@@ -493,7 +613,10 @@ export function SkillsLibrary() {
       <div className="lib-detailrow"><span>Also called</span>
         <span>{detail.aliases?.length ? (Array.isArray(detail.aliases) ? detail.aliases.join(', ') : detail.aliases) : '—'}</span></div>
       {detail.description && <div className="lib-detailrow"><span>What it means</span><span>{detail.description}</span></div>}
-      <div className="mgf-actions"><Btn onClick={() => setDetail(null)}>Done</Btn></div>
+      <div className="mgf-actions">
+        <Btn variant="secondary" onClick={() => { const n = detail.name; setDetail(null); go('Role Requirements', { skill: n }); }}>
+          Roles using this skill</Btn>
+        <Btn onClick={() => setDetail(null)}>Done</Btn></div>
     </Modal>}
     {add && <SimpleForm title="Add a skill" close={() => setAdd(false)}
       fields={[['name', 'Skill name *'], ['category', 'Category'], ['description', 'What it means (plain words)', 'textarea']]}
@@ -513,14 +636,14 @@ const tplIcon = (name: string) => {
   if (s.includes('analyst') || s.includes('data')) return I.chart;
   return I.brief;
 };
-export function Roles() {
+export function Roles({ go, params }: Any) {
   const roles = useFetch(() => get('/job-roles'));
   const templates = useFetch(() => get('/role-templates').catch(() => []));
   const skills = useFetch(() => get('/skills').catch(() => []));
   const emps = useFetch(() => get('/employees').catch(() => []));
   const [add, setAdd] = useState(false); const [edit, setEdit] = useState<Any>(null);
   const [versions, setVersions] = useState<Any>(null); const [q, setQ] = useState('');
-  const [refresh, setRefresh] = useState(0);
+  const [refresh, setRefresh] = useState(0); const [preview, setPreview] = useState<Any>(null);
   const roleRows = asList(roles.data);
   /* Must-Have Skills: mandatory competencies across all roles (per-role competencies endpoint). */
   const mustHave = useFetch(async () => {
@@ -534,19 +657,36 @@ export function Roles() {
     .filter((id: Any) => id != null && roleRows.some((r: Any) => r.id === id))).size;
   const shown = roleRows.filter((r: Any) => !q || `${r.name} ${r.description || ''}`.toLowerCase().includes(q.toLowerCase()));
   const bump = () => { roles.reload(); setRefresh(x => x + 1); };
+  const useTemplate = async (t: Any) => { try {
+    await post(`/role-templates/${t.key}/apply`); toast(`“${t.name}” added to your roles`); bump();
+    setPreview(null); setQ(t.name); scrollFlash('rol-role-' + slug(t.name), 900);
+  } catch (e) { errToast(e); } };
+  /* Deep links: role searches + flashes that role; skill/section land on Your Roles / templates. */
+  useEffect(() => {
+    if (!params || roles.loading) return;
+    if (params.role) { setQ(params.role); scrollFlash('rol-role-' + slug(params.role), 650); }
+    else if (params.skill) { setQ(''); scrollFlash('rol-yours', 600); }
+    else if (params.q) { setQ(params.q); scrollFlash('rol-yours', 550); }
+    else if (params.section) scrollFlash('rol-' + params.section, 500);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params, roles.loading]);
   return <div className="rol-page">
     <Hero p="rol" plain="Role" grad="Requirements" art={<RolesArt />}
       sub="What each role needs: the skills, the level expected, and which ones are must-haves. People are checked against these." />
     <div className="rol-stats">
-      <Stat p="rol" tint={0} icon={I.layers} value={roles.loading ? null : roleRows.length} label="Total Roles" />
+      <Stat p="rol" tint={0} icon={I.layers} value={roles.loading ? null : roleRows.length} label="Total Roles"
+        onClick={() => { setQ(''); scrollFlash('rol-yours', 80); }} destLabel="See your roles below" />
       <Stat p="rol" tint={1} icon={I.people} value={roles.loading ? null : totalMapped}
-        label="Total Skills Mapped" sub="across all roles" delay={0.07} />
+        label="Total Skills Mapped" sub="across all roles" delay={0.07}
+        onClick={() => go('Skills Library', { section: 'list' })} destLabel="Go to the Skills Library" />
       <Stat p="rol" tint={2} icon={I.check} value={mustHave.loading ? null : (mustHave.data ?? 0)}
-        label="Must-Have Skills" sub="marked must-have in roles" delay={0.14} />
+        label="Must-Have Skills" sub="marked must-have in roles" delay={0.14}
+        onClick={() => { setQ(''); scrollFlash('rol-yours', 80); }} destLabel="See roles with must-have skills below" />
       <Stat p="rol" tint={3} icon={I.chart} value={emps.loading || roles.loading ? null : inUse}
-        label="In Use" sub="roles assigned to people" delay={0.21} />
+        label="In Use" sub="roles assigned to people" delay={0.21}
+        onClick={() => go('People', { people: 'all' })} destLabel="Go to People assigned to roles" />
     </div>
-    <section className="rol-card" style={{ animationDelay: '.12s' }}>
+    <section className="rol-card" id="rol-templates" style={{ animationDelay: '.12s' }}>
       <div className="rol-cardhead">
         <span className="rol-headicon">{I.brief}</span>
         <div><h2>Start from a Ready-Made Role</h2>
@@ -555,21 +695,21 @@ export function Roles() {
       {templates.loading ? <Loading /> : asList(templates.data).length
         ? <ul className="rol-tplgrid" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
             {asList(templates.data).map((t: Any, i: number) => <li key={t.key}
-              className={`rol-tpl rol-tpl${i % 5}`} style={{ animationDelay: `${Math.min(i, 8) * 0.06}s` }}>
+              className={`rol-tpl rol-tpl${i % 5} sg-clickable`} style={{ animationDelay: `${Math.min(i, 8) * 0.06}s` }}
+              {...cp(() => setPreview(t), `Preview the ${t.name} role template`)}>
               <span className="rol-tplicon">{tplIcon(t.name)}</span>
               <div style={{ minWidth: 0, flex: 1 }}>
                 <p className="rol-tplname">{t.name}</p>
                 <p className="rol-tpldesc">{t.description}</p>
                 <p className="rol-tplcount">{I.layers}{t.competencies?.length || 0} skills included</p>
               </div>
-              <button className="rol-pillbtn" onClick={async () => { try {
-                await post(`/role-templates/${t.key}/apply`); toast(`“${t.name}” added to your roles`); bump();
-              } catch (e) { errToast(e); } }}>Use This Role {I.arrow}</button>
+              <button className="rol-pillbtn" onClick={e => { stop(e); useTemplate(t); }}>Use This Role {I.arrow}</button>
             </li>)}
           </ul>
-        : <EmptyBox p="rol" title="No ready-made roles available" />}
+        : <div className="sg-clickable" {...cp(() => setAdd(true), 'Create a role')}>
+            <EmptyBox p="rol" title="No ready-made roles available" /></div>}
     </section>
-    <section className="rol-card" style={{ animationDelay: '.2s' }}>
+    <section className="rol-card" id="rol-yours" style={{ animationDelay: '.2s' }}>
       <div className="rol-cardhead">
         <span className="rol-headicon">{I.people}</span>
         <div><h2>Your Roles</h2><p>Roles you've created and customized for your organization.</p></div>
@@ -582,30 +722,36 @@ export function Roles() {
       <ErrorBox error={roles.error} retry={roles.reload} />
       {roles.loading ? <Loading /> : shown.length
         ? <ul className="rol-rows" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-            {shown.map((r: Any, i: number) => <li key={r.id} className="rol-row" style={{ animationDelay: `${Math.min(i, 10) * 0.06}s` }}>
+            {shown.map((r: Any, i: number) => <li key={r.id} id={`rol-role-${slug(r.name)}`}
+              className="rol-row sg-clickable" style={{ animationDelay: `${Math.min(i, 10) * 0.06}s` }}
+              {...cp(() => go('People', { role: r.name }), `Go to People in the ${r.name} role`)}>
               <span className="rol-ava">{initials(r.name)}</span>
               <div style={{ minWidth: 0 }}>
                 <p className="rol-rowname">{r.name}<span className="rol-chip rol-chip-ver">version {r.version ?? 1}</span></p>
                 <p className="rol-rowmeta">{[r.description, `${r.competency_count ?? 0} required skills`].filter(Boolean).join(' · ')}</p>
               </div>
               <div className="rol-rowactions">
-                <button className="rol-pillbtn" onClick={() => setEdit(r)}>Edit requirements</button>
-                <button className="rol-btn2" onClick={async () => { try {
+                <button className="rol-pillbtn" onClick={e => { stop(e); setEdit(r); }}>Edit requirements</button>
+                <button className="rol-btn2" onClick={async e => { stop(e); try {
                   await post(`/job-roles/${r.id}/clone`); toast('Role copied'); bump();
-                } catch (e) { errToast(e); } }}>Copy</button>
-                <button className="rol-ghostbtn" onClick={async () => { try {
+                } catch (err) { errToast(err); } }}>Copy</button>
+                <button className="rol-ghostbtn" onClick={async e => { stop(e); try {
                   setVersions({ role: r, rows: asList(await get(`/job-roles/${r.id}/versions`)) });
-                } catch (e) { errToast(e); } }}>History</button>
+                } catch (err) { errToast(err); } }}>History</button>
               </div>
             </li>)}
           </ul>
-        : <EmptyBox p="rol" title={roleRows.length ? 'No roles match your search' : 'No roles yet'}
-            hint={roleRows.length ? 'Try a different search.' : 'Use a ready-made role above, or create your own.'} />}
+        : <div className="sg-clickable" {...cp(roleRows.length
+              ? () => { setQ(''); scrollFlash('rol-yours', 80); }
+              : () => scrollFlash('rol-templates', 80),
+            roleRows.length ? 'Clear the search and see all roles' : 'See ready-made roles above')}>
+            <EmptyBox p="rol" title={roleRows.length ? 'No roles match your search' : 'No roles yet'}
+            hint={roleRows.length ? 'Try a different search.' : 'Use a ready-made role above, or create your own.'} /></div>}
     </section>
     {add && <SimpleForm title="Create a role" close={() => setAdd(false)}
       fields={[['name', 'Role name *'], ['description', 'What this role does', 'textarea']]}
       submit={async (f: Any) => { await post('/job-roles', f); toast('Role created — now add its required skills'); bump(); }} />}
-    {edit && <EditCompetencies role={edit} skills={asList(skills.data)} close={() => setEdit(null)}
+    {edit && <EditCompetencies role={edit} skills={asList(skills.data)} go={go} close={() => setEdit(null)}
       done={() => { setEdit(null); bump(); }} />}
     {versions && <Modal title={`History — ${versions.role.name}`} onClose={() => setVersions(null)}>
       {versions.rows.length ? <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
@@ -616,10 +762,25 @@ export function Roles() {
           <span style={{ color: '#8b82b8', flexShrink: 0 }}>
             {v.created_at ? new Date(v.created_at).toLocaleString() : ''}</span></li>)}</ul>
       : <EmptyBox p="rol" title="No earlier versions" />}</Modal>}
+    {preview && <Modal title={preview.name} onClose={() => setPreview(null)}>
+      <p className="text-sm text-slate-600 mb-3">{preview.description}</p>
+      <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+        {(preview.competencies || []).map((c: Any, i: number) => <li key={i}
+          className="rol-histrow sg-clickable"
+          {...cp(() => { const n = c.skill_name; setPreview(null); go('Skills Library', { skill: n }); },
+            `Go to ${c.skill_name} in the Skills Library`)}>
+          <span><b style={{ color: '#241055' }}>{c.skill_name}</b>
+            {c.mandatory ? <span className="rol-chip rol-chip-ver" style={{ marginLeft: 8 }}>must-have</span> : ''}</span>
+          <span style={{ color: '#8b82b8', flexShrink: 0 }}>{LEVELS[c.required_level] || c.required_level}</span></li>)}
+      </ul>
+      <div className="rol-actions">
+        <Btn variant="secondary" onClick={() => setPreview(null)}>Close</Btn>
+        <Btn onClick={() => useTemplate(preview)}>Use This Role</Btn></div>
+    </Modal>}
   </div>;
 }
 
-function EditCompetencies({ role, skills, close, done }: Any) {
+function EditCompetencies({ role, skills, close, done, go }: Any) {
   const cur = useFetch(() => get(`/job-roles/${role.id}/competencies`));
   const [rows, setRows] = useState<Any[] | null>(null);
   const data = rows ?? asList(cur.data).map((c: Any) => ({ skill_id: c.skill_id, skill_name: c.skill_name, required_level: c.required_level ?? 3, weight: c.weight ?? 1, mandatory: !!c.mandatory, min_level: c.min_level ?? 1 }));
@@ -638,7 +799,9 @@ function EditCompetencies({ role, skills, close, done }: Any) {
         <Field label="Importance (1–5)"><Input type="number" min="1" max="5" value={r.weight} onChange={(e: Any) => set(i, { weight: Number(e.target.value) })} /></Field>
         <label className="rol-check"><input type="checkbox" checked={r.mandatory}
           onChange={e => set(i, { mandatory: e.target.checked })} /> Must-have</label>
-        <Btn variant="ghost" onClick={() => setRows(data.filter((_, j) => j !== i))}>Remove</Btn></div>)}
+        <span style={{ display: 'flex', gap: 4 }}>
+          {r.skill_name && go && <Btn variant="ghost" onClick={() => go('Skills Library', { skill: r.skill_name })}>View skill ↗</Btn>}
+          <Btn variant="ghost" onClick={() => setRows(data.filter((_, j) => j !== i))}>Remove</Btn></span></div>)}
       <Btn variant="secondary" onClick={() => setRows([...data, { skill_id: '', required_level: 3, weight: 1, mandatory: false, min_level: 1 }])}>+ Add required skill</Btn>
       <div className="rol-actions"><Btn variant="secondary" onClick={close}>Cancel</Btn>
         <Btn onClick={async () => { try { await put(`/job-roles/${role.id}/competencies`, { competencies: data.filter(r => r.skill_id) });

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { BarChart, Bar as RBar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell } from 'recharts';
 import { get, toast, errToast, type Any } from '../api';
-import { useFetch, asList, LEVELS } from '../ui';
+import { useFetch, asList, LEVELS, clickProps, stop, scrollFlash } from '../ui';
 import './skillgaps.css';
 
 const ic = (d: Any, s = 22) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -48,6 +48,11 @@ function colIcon(name: string, mode: string) {
   return I.layers;
 }
 const COL_FG = ['#6d28d9', '#0369a1', '#0f766e', '#be185d', '#b45309', '#2563eb'];
+/* clickProps, but keyboard activation only when the card itself is focused
+   (Enter/Space on inner buttons/selects must not also trigger the card). */
+const cp = (fn: () => void, label: string) => { const p = clickProps(fn, label);
+  return { ...p, onKeyDown: (e: Any) => { if (e.target === e.currentTarget) p.onKeyDown(e); } }; };
+const slug = (v: Any) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 function useCountUp(target: number, ms = 1100) {
   const [v, setV] = useState(0);
@@ -88,7 +93,7 @@ function HeroArt() {
   </svg>;
 }
 
-export default function SkillGaps() {
+export default function SkillGaps({ go, params }: Any) {
   const { data, loading, error, reload } = useFetch(() => get('/dashboard/skill-gaps'));
   const ov = useFetch(() => get('/dashboard/overview').catch(() => null));
   const [mode, setMode] = useState<'department' | 'role'>('department');
@@ -152,6 +157,16 @@ export default function SkillGaps() {
     toast('Download started');
   };
 
+  /* Deep links: dept/role column, skill row, or a named section. */
+  useEffect(() => {
+    if (loading || !params) return;
+    if (params.role) { showByRole(); scrollFlash('gap-col-' + slug(params.role), 1000); }
+    else if (params.dept) { setMode('department'); scrollFlash('gap-col-' + slug(params.dept), 550); }
+    if (params.skill) scrollFlash('gap-row-' + slug(params.skill), params.role ? 1150 : 600);
+    else if (params.section) scrollFlash('gap-' + params.section, 450);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params, loading]);
+
   const cellView = (c: Any) => {
     if (!c) return { cls: 'gap-cell-na', icon: null, text: '—', title: 'Not applicable — this skill is not required here' };
     const pct = Math.round(c.pct);
@@ -162,13 +177,17 @@ export default function SkillGaps() {
   };
   const stats: Any[] = [
     { icon: I.people, chip: 'purple', tint: 'purple', label: 'Overall Alignment',
-      num: <>{cAlign}%</>, sub: 'average readiness across people' },
+      num: <>{cAlign}%</>, sub: 'average readiness across people',
+      dest: () => go('People', { people: 'all' }), destLabel: 'Go to People — everyone' },
     { icon: I.check, chip: 'green', tint: 'green', label: 'Skills Meeting Requirement',
-      num: <>{cMeet} <small>/ {skillTotals.length}</small></>, sub: 'skills where at least half meet the level' },
+      num: <>{cMeet} <small>/ {skillTotals.length}</small></>, sub: 'skills where at least half meet the level',
+      dest: () => go('People', { people: 'ready' }), destLabel: 'Go to People who are ready for their role' },
     { icon: I.target, chip: 'red', tint: 'red', label: 'Key Skill Gaps',
-      num: <>{cGaps}</>, sub: 'skills where fewer than half meet the level' },
+      num: <>{cGaps}</>, sub: 'skills where fewer than half meet the level',
+      dest: () => go('People', { people: 'training' }), destLabel: 'Go to People who need training' },
     { icon: I.layers, chip: 'blue', tint: 'blue', label: 'Departments Impacted',
-      num: <>{cDepts}</>, sub: 'with at least one skill gap' },
+      num: <>{cDepts}</>, sub: 'with at least one skill gap',
+      dest: () => scrollFlash('gap-heatmap', 60), destLabel: 'See impacted departments in the heatmap below' },
   ];
   const DIST_FILLS = ['#f472b6', '#fbbf24', '#38bdf8', '#a78bfa', '#34d399'];
   return <div className="gap">
@@ -177,48 +196,67 @@ export default function SkillGaps() {
       <p>Where your team stands against what each role needs. Numbers like <b>3/6</b> mean 3 of 6 people meet the required level.</p></div>
     {error && <div className="gap-error" role="alert"><span>{error}</span><button onClick={reload}>Try again</button></div>}
     {loading ? <div className="gap-loading" role="status"><span className="gap-spin">◌</span>Loading skill gaps…</div> : <>
-      <div className="gap-grid4">
-        {stats.map((s, i) => <div key={s.label} className={`gap-card gap-stat gap-tint-${s.tint}`} style={{ animationDelay: `${0.05 + i * 0.08}s` }}>
+      <div className="gap-grid4" id="gap-stats">
+        {stats.map((s, i) => <div key={s.label} className={`gap-card gap-stat gap-tint-${s.tint} sg-clickable`}
+          style={{ animationDelay: `${0.05 + i * 0.08}s` }} {...cp(s.dest, s.destLabel)}>
           <div className="gap-stathead"><span className={`gap-chip gap-chip-${s.chip}`} style={{ animationDelay: `${i * 0.08}s` }}>{s.icon}</span>
             <span className="gap-statlabel">{s.label}</span></div>
           <div className="gap-statnum">{s.num}</div><div className="gap-statsub">{s.sub}</div></div>)}
       </div>
-      <div className="gap-card gap-heatcard" style={{ animationDelay: '.36s' }}>
+      <div className="gap-card gap-heatcard" id="gap-heatmap" style={{ animationDelay: '.36s' }}>
         <div className="gap-cardhead"><span className="gap-headicon">{I.bars}</span>
           <h2>Who Meets the Requirement, by Skill and {mode === 'role' ? 'Role' : 'Department'}</h2>
           <span className="gap-sp">
             <span className="gap-toggle" role="tablist" aria-label="Group heatmap by">
               <button role="tab" aria-selected={mode === 'department'} className={mode === 'department' ? 'gap-on' : ''}
-                onClick={() => setMode('department')}>By Department</button>
+                onClick={e => { stop(e); setMode('department'); }}>By Department</button>
               <button role="tab" aria-selected={mode === 'role'} className={mode === 'role' ? 'gap-on' : ''}
-                onClick={showByRole}>By Role</button>
+                onClick={e => { stop(e); showByRole(); }}>By Role</button>
             </span>
-            <button className="gap-btn" onClick={exportCsv} disabled={!heat.length}>{I.download} Export</button>
+            <button className="gap-btn" onClick={e => { stop(e); exportCsv(); }} disabled={!heat.length}>{I.download} Export</button>
           </span></div>
         {roleBusy ? <div className="gap-loading" role="status"><span className="gap-spin">◌</span>Grouping by role…</div>
         : skills.length ? <div className="gap-tablewrap"><table className="gap-table">
           <thead><tr><th>Skill</th>
-            {cols.map((g, i) => <th key={g} className="gap-colhead">
+            {cols.map((g, i) => <th key={g} id={`gap-col-${slug(g)}`} className="gap-colhead sg-clickable"
+              {...cp(mode === 'role'
+                ? () => go('Role Requirements', { role: g })
+                : () => go('People', { dept: g }),
+                mode === 'role' ? `Go to Role Requirements for ${g}` : `Go to People in ${g}`)}>
               <span><span style={{ color: COL_FG[i % COL_FG.length], display: 'flex' }}>{colIcon(g, mode)}</span>{g}</span></th>)}</tr></thead>
-          <tbody>{skills.map((s, ri) => <tr key={s}>
-            <td className="gap-skillcell" style={{ animationDelay: `${ri * 0.05}s` }}>
+          <tbody>{skills.map((s, ri) => <tr key={s} id={`gap-row-${slug(s)}`}>
+            <td className="gap-skillcell sg-clickable" style={{ animationDelay: `${ri * 0.05}s` }}
+              {...cp(() => go('Skills Library', { skill: s }), `Go to ${s} in the Skills Library`)}>
               <span><span className="gap-skillicon">{skillIcon(s)}</span>{s}</span></td>
-            {cols.map((g, ci) => { const v = cellView(cell(s, g));
-              return <td key={g} className={`gap-cell ${v.cls}`} title={v.title}
-                style={{ animationDelay: `${0.1 + ri * 0.055 + ci * 0.07}s` }}>
+            {cols.map((g, ci) => { const c = cell(s, g); const v = cellView(c);
+              const dest = !c ? () => go('Skills Library', { skill: s })
+                : mode === 'role' ? () => go('People', { role: g, skill: s })
+                : () => go('People', { dept: g, skill: s });
+              const destLabel = !c ? `Go to ${s} in the Skills Library`
+                : mode === 'role' ? `Go to People in the ${g} role for ${s}`
+                : `Go to People in ${g} for ${s}`;
+              return <td key={g} className={`gap-cell ${v.cls} sg-clickable`}
+                style={{ animationDelay: `${0.1 + ri * 0.055 + ci * 0.07}s` }}
+                {...cp(dest, `${v.title}. ${destLabel}`)}>
                 <span>{v.icon}{v.text}</span></td>; })}
           </tr>)}</tbody>
         </table></div>
-        : <div className="gap-empty"><b>No skill gaps to show yet</b>
+        : <div className="gap-empty sg-clickable" {...cp(() => go('People', { people: 'all' }), 'Go to People to check them against a role')}>
+            <b>No skill gaps to show yet</b>
             Check people against a role first — results will appear here.</div>}
-        <div className="gap-legend">
-          <span><i className="gap-dot" style={{ background: '#bbf7d0' }} /> 80% or more meet the requirement</span>
-          <span><i className="gap-dot" style={{ background: '#fde68a' }} /> Some meet it — training will help</span>
-          <span><i className="gap-dot" style={{ background: '#fecdd3' }} /> Nobody confirmed at the required level yet</span>
-          <span><i className="gap-dot" style={{ background: '#e7e5f2' }} /> — not applicable here</span>
+        <div className="gap-legend" id="gap-legend">
+          <button type="button" onClick={() => go('People', { people: 'ready' })} title="Go to People who are ready">
+            <i className="gap-dot" style={{ background: '#bbf7d0' }} /> 80% or more meet the requirement</button>
+          <button type="button" onClick={() => go('People', { people: 'training' })} title="Go to People who need training">
+            <i className="gap-dot" style={{ background: '#fde68a' }} /> Some meet it — training will help</button>
+          <button type="button" onClick={() => go('People', { people: 'pending' })} title="Go to People awaiting confirmation">
+            <i className="gap-dot" style={{ background: '#fecdd3' }} /> Nobody confirmed at the required level yet</button>
+          <button type="button" onClick={() => go('Skills Library')} title="Go to the Skills Library">
+            <i className="gap-dot" style={{ background: '#e7e5f2' }} /> — not applicable here</button>
         </div>
       </div>
-      <div className="gap-card gap-distcard" style={{ animationDelay: '.44s' }}>
+      <div className="gap-card gap-distcard sg-clickable" id="gap-distribution" style={{ animationDelay: '.44s' }}
+        {...cp(() => go('Skills Library', { section: 'list' }), 'Go to the Skills Library behind these levels')}>
         <div className="gap-cardhead"><span className="gap-headicon">{I.layers}</span>
           <h2>How Skill Levels Are Spread Across the Team</h2></div>
         {dist.some((d: Any) => d.count > 0) ? <ResponsiveContainer width="100%" height={280}>

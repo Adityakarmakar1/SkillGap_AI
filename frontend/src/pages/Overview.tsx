@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { get, type Any } from '../api';
-import { Loading, ErrorBox, useFetch, fmtDate } from '../ui';
+import { Loading, ErrorBox, useFetch, fmtDate, clickProps, stop, scrollFlash, type Go } from '../ui';
 import './overview.css';
 
 const P = '#7c3aed';
@@ -80,7 +80,8 @@ function HeroArt() {
   </svg>;
 }
 
-export default function Overview({ go }: { go: (p: string, empId?: number) => void }) {
+export default function Overview({ go, params }: { go: Go; params?: Any }) {
+  useEffect(() => { if (params?.section) scrollFlash('ov-' + params.section, 450); }, [params]);
   const ov = useFetch(() => get('/dashboard/overview'));
   const trends = useFetch(() => get('/dashboard/trends'));
   const [deptMode, setDeptMode] = useState<'pct' | 'people'>('pct');
@@ -120,9 +121,20 @@ export default function Overview({ go }: { go: (p: string, empId?: number) => vo
     return { W, H, xs, ys, path, area: `${path} L${xs[xs.length - 1]} ${H - padB} L${xs[0]} ${H - padB} Z` };
   }, [points]);
 
-  const steps: [Any, string, string][] = [
-    [I.people, 'Add People', 'People'], [I.layers, 'Set Role Needs', 'Role Requirements'],
-    [I.shield, 'Review Evidence', 'People'], [I.bars, 'Close Gaps', 'Training Plans']];
+  const steps: [Any, string, string, Any?][] = [
+    [I.people, 'Add People', 'People', { people: 'all' }], [I.layers, 'Set Role Needs', 'Role Requirements'],
+    [I.shield, 'Review Evidence', 'People', { people: 'pending' }], [I.bars, 'Close Gaps', 'Training Plans']];
+  const activityDest = (label: string): [string, Any] => {
+    const t = (label || '').toLowerCase();
+    if (/assessment|quiz|test/.test(t)) return ['Assessments', {}];
+    if (/plan|training|learning|course/.test(t)) return ['Training Plans', {}];
+    if (/role|requirement/.test(t)) return ['Role Requirements', {}];
+    if (/integration|slack|google|sync|import/.test(t)) return ['Integrations', {}];
+    if (/report|export/.test(t)) return ['Reports', {}];
+    if (/skill|review|evidence|confirm|reject|pending/.test(t)) return ['People', { people: 'pending' }];
+    if (/employee|people|person|resume|document|profile|gap|readiness/.test(t)) return ['People', { people: 'all' }];
+    return ['Agent Activity', {}];
+  };
 
   return <div className="ov">
     <div className="ov-hero">
@@ -130,9 +142,9 @@ export default function Overview({ go }: { go: (p: string, empId?: number) => vo
       <h1>Team <span className="grad">Overview</span></h1>
       <p>See who is ready for their role, where the biggest skill gaps are,<br />and what needs your attention.</p>
       <div className="ov-steps">
-        {steps.map(([icon, label, page], i) => <span key={label} style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+        {steps.map(([icon, label, page, prm], i) => <span key={label} style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
           <button className={`ov-step ${i === 0 ? 'first' : ''}`} style={{ animationDelay: `${i * 1.2}s` }}
-            onClick={() => go(page)}>{icon}{label}</button>
+            onClick={() => go(page, prm)}>{icon}{label}</button>
           {i < steps.length - 1 && <span className="ov-arrow" aria-hidden>→</span>}</span>)}
       </div>
     </div>
@@ -140,14 +152,14 @@ export default function Overview({ go }: { go: (p: string, empId?: number) => vo
     <ErrorBox error={ov.error} retry={ov.reload} />
     {ov.loading ? <Loading /> : <>
       <div className="ov-grid4">
-        <div className="ov-card ov-stat ov-tint-blue" style={{ animationDelay: '.05s' }}>
+        <div className="ov-card ov-stat ov-tint-blue sg-clickable" style={{ animationDelay: '.05s' }} {...clickProps(() => go('People', { people: 'all' }), 'Go to People')}>
           <div className="row"><span className="ov-chip blue">{I.people}</span><h3>People</h3></div>
           <div className="ov-num">{cTotal}</div><p className="ov-sub">in your organisation</p>
           <svg className="ov-silhouette" width="110" height="72" viewBox="0 0 110 72" aria-hidden fill="#93c5fd">
             <circle cx="38" cy="26" r="15" opacity=".55" /><path d="M8 72c3-20 16-29 30-29s27 9 30 29Z" opacity=".55" />
             <circle cx="76" cy="20" r="12" opacity=".4" /><path d="M52 72c2-16 12-24 24-24s22 8 24 24Z" opacity=".4" /></svg>
         </div>
-        <div className="ov-card ov-stat ov-tint-green" style={{ animationDelay: '.13s' }}>
+        <div className="ov-card ov-stat ov-tint-green sg-clickable" style={{ animationDelay: '.13s' }} {...clickProps(() => go('People', { people: 'ready' }), 'Go to People who are ready')}>
           <div className="row"><span className="ov-chip green">{I.check}</span><h3>Ready for their role</h3>
             <span className="ov-ring"><svg width="74" height="74" viewBox="0 0 74 74">
               <circle className="track" cx="37" cy="37" r="31" fill="none" strokeWidth="8" />
@@ -157,44 +169,48 @@ export default function Overview({ go }: { go: (p: string, empId?: number) => vo
           <div className="ov-num" style={{ marginTop: -16 }}>{cReady}</div>
           <p className="ov-sub">meeting role requirements</p>
         </div>
-        <div className="ov-card ov-stat" style={{ animationDelay: '.21s' }}>
+        <div className="ov-card ov-stat sg-clickable" style={{ animationDelay: '.21s' }} {...clickProps(() => go('Skill Gaps'), 'Go to Skill Gaps')}>
           <div className="row"><span className="ov-chip purple">{I.bars}</span><h3>Average readiness</h3></div>
           <div className="ov-num">{cAvg}%{delta != null && delta !== 0 &&
             <span className={`ov-delta ${delta < 0 ? 'down' : ''}`}>{delta > 0 ? '↑' : '↓'} {delta > 0 ? '+' : ''}{delta}%</span>}</div>
           <p className="ov-sub">across assessed people</p>
         </div>
-        <div className="ov-card ov-stat ov-tint-orange" style={{ animationDelay: '.29s' }}>
+        <div className="ov-card ov-stat ov-tint-orange sg-clickable" style={{ animationDelay: '.29s' }} {...clickProps(() => go('People', { people: 'pending' }), 'Go to People waiting for review')}>
           <div className="row"><span className="ov-chip orange">{I.hour}</span><h3>Waiting for your review</h3></div>
           <div className="ov-num">{cPending}</div><p className="ov-sub">skills to confirm or reject</p>
         </div>
       </div>
 
       <div className="ov-grid2">
-        <div className="ov-card" style={{ animationDelay: '.37s' }}>
+        <div className="ov-card sg-clickable" id="ov-departments" style={{ animationDelay: '.37s' }} {...clickProps(() => go('Skill Gaps'), 'Go to Skill Gaps by department')}>
           <div className="ov-cardhead"><span style={{ color: P }}>{I.layers}</span><h3>Readiness by Department</h3>
             <span className="sp ov-toggle">
-              <button className={deptMode === 'pct' ? 'on' : ''} onClick={() => setDeptMode('pct')}>% Readiness</button>
-              <button className={deptMode === 'people' ? 'on' : ''} onClick={() => setDeptMode('people')}>People</button>
+              <button className={deptMode === 'pct' ? 'on' : ''} onClick={e => { stop(e); setDeptMode('pct'); }}>% Readiness</button>
+              <button className={deptMode === 'people' ? 'on' : ''} onClick={e => { stop(e); setDeptMode('people'); }}>People</button>
             </span></div>
           {depts.length ? <>
             <div className="ov-bars">
               <div className="ov-yaxis"><span>100%</span><span>75%</span><span>50%</span><span>25%</span><span>0%</span></div>
               {depts.map((x: Any, i: number) => {
                 const pct = deptMode === 'pct' ? x.avg_alignment : (x.employees / maxPeople) * 100;
-                return <div className="ov-barcol" key={x.department}>
+                return <div className="ov-barcol sg-clickable" key={x.department}
+                  {...clickProps(() => go('Skill Gaps', { dept: x.department }), `Go to Skill Gaps for ${x.department}`)}
+                  onClick={e => { stop(e); go('Skill Gaps', { dept: x.department }); }}>
                   <div className="ov-bar" style={{ height: `${Math.max(4, pct * 0.82)}%`, background: BAR_GRADS[i % 6], animationDelay: `${i * 0.14}s` }}>
                     <span className="ov-pill" style={{ background: PILL_BG[i % 6], color: '#3b3470' }}>
                       {deptMode === 'pct' ? `${Math.round(x.avg_alignment)}%` : `${x.employees} ${x.employees === 1 ? 'person' : 'people'}`}</span>
                   </div></div>; })}
             </div>
             <div style={{ display: 'flex', gap: '8%', padding: '0 4%' }}>
-              {depts.map((x: Any) => <div className="ov-barlabel" key={x.department} style={{ flex: 1 }}>{x.department}</div>)}
+              {depts.map((x: Any) => <div className="ov-barlabel sg-clickable" key={x.department} style={{ flex: 1 }}
+                {...clickProps(() => go('Skill Gaps', { dept: x.department }), `Go to Skill Gaps for ${x.department}`)}
+                onClick={e => { stop(e); go('Skill Gaps', { dept: x.department }); }}>{x.department}</div>)}
             </div></> : <p className="ov-empty">Add people and check them against a role to see department readiness.</p>}
         </div>
 
-        <div className="ov-card" style={{ animationDelay: '.45s' }}>
+        <div className="ov-card sg-clickable" id="ov-trends" style={{ animationDelay: '.45s' }} {...clickProps(() => go('Skill Gaps', { section: 'trends' }), 'Go to Skill Gaps trends')}>
           <div className="ov-cardhead"><span style={{ color: P }}>{I.trend}</span><h3>Readiness Over Time</h3>
-            <select className="sp ov-select" value={range} onChange={e => setRange(e.target.value)} aria-label="Time range">
+            <select className="sp ov-select" value={range} onClick={stop} onChange={e => setRange(e.target.value)} aria-label="Time range">
               <option value="3">Last 3 Months</option><option value="6">Last 6 Months</option>
               <option value="12">Last 12 Months</option><option value="all">All time</option></select></div>
           {line ? <div className="ov-linewrap">
@@ -220,34 +236,38 @@ export default function Overview({ go }: { go: (p: string, empId?: number) => vo
       </div>
 
       <div className="ov-grid2">
-        <div className="ov-card" style={{ animationDelay: '.53s' }}>
+        <div className="ov-card sg-clickable" id="ov-gaps" style={{ animationDelay: '.53s' }} {...clickProps(() => go('Skill Gaps'), 'Go to Skill Gaps')}>
           <div className="ov-cardhead"><span style={{ color: P }}>{I.target}</span><h3>Biggest Skill Gaps Right Now</h3>
-            <button className="ov-viewall" onClick={() => go('Skill Gaps')}>View All <span aria-hidden>→</span></button></div>
+            <button className="ov-viewall" onClick={e => { stop(e); go('Skill Gaps'); }}>View All <span aria-hidden>→</span></button></div>
           {gaps.length ? <div className="ov-gapchips">{gaps.map((g: Any, i: number) =>
             <button key={g.skill_name} className="ov-gapchip" style={{ background: gapBg[i % 3], animationDelay: `${i * 0.1}s` }}
-              onClick={() => go('Skill Gaps')}>
+              onClick={e => { stop(e); go('Skill Gaps', { skill: g.skill_name }); }}>
               <span style={{ color: gapFg[i % 3], display: 'flex' }}>{gapIcon(g.skill_name)}</span>{g.skill_name}
               <small>{g.employees_affected} of {g.total}</small></button>)}</div>
           : <p className="ov-empty">No critical gaps found 🎉 — or nobody has been checked against a role yet.</p>}
         </div>
-        <div className="ov-card" style={{ animationDelay: '.61s' }}>
+        <div className="ov-card sg-clickable" id="ov-needs" style={{ animationDelay: '.61s' }} {...clickProps(() => go('People', { people: 'pending' }), 'Go to People needing review')}>
           <div className="ov-cardhead"><span style={{ color: '#2563eb' }}>{I.people}</span>
             <h3>People We Need More Information About</h3>
-            <button className="ov-viewall" onClick={() => go('People')}>View All <span aria-hidden>→</span></button></div>
+            <button className="ov-viewall" onClick={e => { stop(e); go('People', { people: 'pending' }); }}>View All <span aria-hidden>→</span></button></div>
           {needs.length ? <div className="ov-avatars">
             {needs.slice(0, 5).map((p: Any, i: number) =>
               <button key={p.id} className="a" title={`${p.full_name} — ${p.reason}`}
                 style={{ background: AVA_GRADS[i % 5], animationDelay: `${i * 0.09}s` }}
-                onClick={() => go('People', p.id)}>{initials(p.full_name)}</button>)}
-            {needs.length > 5 && <span className="a more">+{needs.length - 5}</span>}
+                onClick={e => { stop(e); go('People', { empId: p.id }); }}>{initials(p.full_name)}</button>)}
+            {needs.length > 5 && <button className="a more" title="See everyone waiting"
+              onClick={e => { stop(e); go('People', { people: 'pending' }); }}>+{needs.length - 5}</button>}
           </div> : <p className="ov-empty">Everyone has enough information 🎉</p>}
         </div>
       </div>
 
-      {!!d.recent_activity?.length && <div className="ov-card ov-activity" style={{ animationDelay: '.69s' }}>
+      {!!d.recent_activity?.length && <div className="ov-card ov-activity sg-clickable" id="ov-activity" style={{ animationDelay: '.69s' }}
+        {...clickProps(() => go('Agent Activity'), 'Go to Agent Activity')}>
         <div className="ov-cardhead"><span style={{ color: P }}>{I.trend}</span><h3>Recent Activity</h3></div>
-        <ul>{d.recent_activity.map((a: Any, i: number) =>
-          <li key={i}><span>{a.label}</span><span>{fmtDate(a.created_at)}</span></li>)}</ul>
+        <ul>{d.recent_activity.map((a: Any, i: number) => { const [dest, prm] = activityDest(a.label);
+          return <li key={i} className="sg-clickable" {...clickProps(() => go(dest, prm), `Go to ${dest}`)}
+            onClick={e => { stop(e); go(dest, prm); }}>
+            <span>{a.label}</span><span>{fmtDate(a.created_at)}</span></li>; })}</ul>
       </div>}
     </>}
   </div>;

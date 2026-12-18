@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { get, post, patch, del, download, toast, errToast, type Any } from '../api';
-import { Btn, Input, Select, Field, Modal, Badge, useFetch, asList, LEVELS, lvl, fmtDate } from '../ui';
+import { Btn, Input, Select, Field, Modal, Badge, useFetch, asList, LEVELS, lvl, fmtDate, clickProps, stop, scrollFlash } from '../ui';
 import './people.css';
 
 const ic = (d: Any, s = 22) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -137,14 +137,34 @@ function HeroArt() {
   </svg>;
 }
 
-export default function People({ user, openId, clearOpen }: Any) {
+export default function People({ user, openId, clearOpen, go, params }: Any) {
+  const nav = go || (() => {});
   const [q, setQ] = useState(''); const [dept, setDept] = useState(''); const [role, setRole] = useState('');
   const [status, setStatus] = useState('');
   const [sel, setSel] = useState<number | null>(openId || null);
+  const [detailSection, setDetailSection] = useState('');
+  const [peopleFilter, setPeopleFilter] = useState(''); // '' | training | pending (stat-card filters)
   const [showAdd, setShowAdd] = useState(false); const [showImport, setShowImport] = useState(false);
   const [menuId, setMenuId] = useState<number | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => { if (openId) { setSel(openId); clearOpen?.(); } }, [openId]); // eslint-disable-line
+  const applyPeopleFilter = (f: string, scroll = true) => {
+    if (f === 'ready') { setStatus('ready'); setPeopleFilter(''); }
+    else if (f === 'training' || f === 'pending') { setStatus(''); setPeopleFilter(f); }
+    else { setStatus(''); setPeopleFilter(''); }
+    if (scroll) scrollFlash('ppl-table', 80);
+  };
+  useEffect(() => { // deep-link params from other pages' cards
+    if (!params || !Object.keys(params).length) return;
+    if (params.empId) { setSel(params.empId); setDetailSection(params.section || ''); return; }
+    setSel(null); setDetailSection('');
+    if (params.dept != null) setDept(params.dept);
+    if (params.role != null) setRole(params.role);
+    if (params.q != null) setQ(params.q);
+    if (params.people) applyPeopleFilter(params.people, false);
+    if (params.section) scrollFlash('ppl-' + params.section, 450);
+    else if (params.people || params.dept || params.role || params.q) scrollFlash('ppl-table', 450);
+  }, [params]); // eslint-disable-line
   useEffect(() => {
     if (menuId == null) return;
     const close = (ev: Any) => { if (!menuRef.current?.contains(ev.target)) setMenuId(null); };
@@ -164,6 +184,8 @@ export default function People({ user, openId, clearOpen }: Any) {
   let emps = asList(list.data);
   if (role) emps = emps.filter((e: Any) => e.job_role_name === role);
   if (status && !archived) emps = emps.filter((e: Any) => readiness(e).key === status);
+  if (peopleFilter === 'training') emps = emps.filter((e: Any) => ['needs_training', 'small_gaps'].includes(readiness(e).key));
+  if (peopleFilter === 'pending') emps = emps.filter((e: Any) => (e.pending_reviews || 0) > 0);
   const total = everyone.length;
   const readyCount = everyone.filter((e: Any) => readiness(e).key === 'ready').length;
   const needCount = everyone.filter((e: Any) => ['needs_training', 'small_gaps'].includes(readiness(e).key)).length;
@@ -175,24 +197,26 @@ export default function People({ user, openId, clearOpen }: Any) {
   const canEdit = ['admin', 'hr', 'manager'].includes(user?.role);
   const mounted = useMounted();
   const reloadAll = () => { list.reload(); all.reload(); };
-  if (sel) return <EmployeeDetail id={sel} user={user} back={() => { setSel(null); reloadAll(); }} roles={asList(roles.data)} />;
+  if (sel) return <EmployeeDetail id={sel} user={user} go={nav} section={detailSection} back={() => { setSel(null); setDetailSection(''); reloadAll(); }} roles={asList(roles.data)} />;
   const stats: Any[] = [
-    { icon: I.people, chip: 'blue', tint: 'blue', num: cTotal, label: 'Total People', extra:
+    { icon: I.people, chip: 'blue', tint: 'blue', num: cTotal, label: 'Total People', filter: 'all', extra:
       <svg className="ppl-silhouette" width="118" height="76" viewBox="0 0 118 76" aria-hidden fill="#93c5fd">
         <circle cx="40" cy="27" r="16" opacity=".55" /><path d="M8 76c3-21 17-30 32-30s29 9 32 30Z" opacity=".55" />
         <circle cx="82" cy="21" r="13" opacity=".4" /><path d="M56 76c2-17 13-25 26-25s24 8 26 25Z" opacity=".4" /></svg> },
-    { icon: I.check, chip: 'green', tint: 'green', num: cReady, label: 'Ready for Role',
+    { icon: I.check, chip: 'green', tint: 'green', num: cReady, label: 'Ready for Role', filter: 'ready',
       extra: <Ring pct={readyPct} colour="#22c55e" /> },
-    { icon: I.target, chip: 'red', tint: 'red', num: cNeed, label: 'Need Training',
+    { icon: I.target, chip: 'red', tint: 'red', num: cNeed, label: 'Need Training', filter: 'training',
       extra: <Ring pct={needPct} colour="#ef4444" /> },
-    { icon: I.hour, chip: 'amber', tint: 'amber', num: cPending, label: 'Pending Review' },
+    { icon: I.hour, chip: 'amber', tint: 'amber', num: cPending, label: 'Pending Review', filter: 'pending' },
   ];
   return <div className="ppl">
     <div className="ppl-hero"><HeroArt />
       <h1>People</h1>
       <p>Everyone in your organisation and how ready they are for their role.</p></div>
     <div className="ppl-grid4">
-      {stats.map((s, i) => <div key={s.label} className={`ppl-card ppl-stat ppl-tint-${s.tint}`} style={{ animationDelay: `${0.05 + i * 0.08}s` }}>
+      {stats.map((s, i) => <div key={s.label} className={`ppl-card ppl-stat ppl-tint-${s.tint} sg-clickable`}
+        style={{ animationDelay: `${0.05 + i * 0.08}s` }}
+        {...clickProps(() => applyPeopleFilter(s.filter), `Show ${s.label.toLowerCase()} in the table`)}>
         <span className={`ppl-chip ppl-chip-${s.chip}`} style={{ animationDelay: `${i * 0.08}s` }}>{s.icon}</span>
         <div><div className="ppl-statnum">{s.num}</div><div className="ppl-statlabel">{s.label}</div></div>
         {s.extra}</div>)}
@@ -215,7 +239,7 @@ export default function People({ user, openId, clearOpen }: Any) {
           <option value="">All Roles</option>{roleNames.map(r => <option key={r} value={r}>{r}</option>)}</select>
         <span className="ppl-chev" style={{ position: 'absolute', display: 'flex' }}>{I.chev}</span></div>
       <div className="ppl-field">{I.pulse}
-        <select value={status} onChange={e => setStatus(e.target.value)} aria-label="Filter by status">
+        <select value={status} onChange={e => { setStatus(e.target.value); setPeopleFilter(''); }} aria-label="Filter by status">
           <option value="">All Statuses</option>
           <option value="ready">Ready for role</option>
           <option value="small_gaps">Small gaps</option>
@@ -224,39 +248,52 @@ export default function People({ user, openId, clearOpen }: Any) {
           <option value="archived">Archived</option></select>
         <span className="ppl-chev" style={{ position: 'absolute', display: 'flex' }}>{I.chev}</span></div>
     </div>
+    {peopleFilter && <div className="ppl-activefilter" role="status">
+      <span>Showing: <b>{peopleFilter === 'pending' ? 'people with skills waiting for your review' : 'people who need training (small gaps or needs training)'}</b></span>
+      <button onClick={() => applyPeopleFilter('all', false)}>Show everyone ×</button></div>}
     {list.error && <div className="ppl-error" role="alert"><span>{list.error}</span>
       <button onClick={list.reload}>Try again</button></div>}
-    <div className="ppl-card ppl-tablecard" style={{ animationDelay: '.3s' }}>
+    <div className="ppl-card ppl-tablecard" id="ppl-table" style={{ animationDelay: '.3s' }}>
       {list.loading ? <div className="ppl-loading" role="status"><span className="ppl-spin">◌</span>Loading people…</div>
       : emps.length ? <div className="ppl-tablewrap"><table className="ppl-table">
         <thead><tr><th>Person <span className="ppl-sort" aria-hidden>↕</span></th><th>Department</th><th>Role</th>
           <th>Readiness <span className="ppl-sort" title="Share of role requirements met with confirmed evidence">ⓘ</span></th>
           <th>To Review</th><th style={{ textAlign: 'right' }}>Actions</th></tr></thead>
         <tbody>{emps.map((e: Any, i: number) => { const r = readiness(e); const ds = deptStyle(e.department || '');
-          return <tr key={e.id} style={{ animationDelay: `${Math.min(i, 12) * 0.06}s` }}>
+          return <tr key={e.id} className="ppl-rowlink" title={`Open ${e.full_name}`}
+            onClick={() => { setDetailSection(''); setSel(e.id); }}
+            style={{ animationDelay: `${Math.min(i, 12) * 0.06}s` }}>
           <td><div className="ppl-person">
             <span className="ppl-ava" style={{ background: avaBg(e.full_name || '') }} aria-hidden>{initials(e.full_name)}</span>
             <div><div className="ppl-pname">{e.full_name}</div>
               <div className="ppl-pemail">{e.email}{e.designation ? ` · ${e.designation}` : ''}</div></div></div></td>
-          <td>{e.department ? <span className="ppl-dept" style={{ background: ds.bg, color: ds.fg }}>{ds.icon}{e.department}</span>
+          <td>{e.department ? <button className="ppl-dept ppl-cellbtn" style={{ background: ds.bg, color: ds.fg }}
+              title={`Show only ${e.department}`} onClick={ev => { stop(ev); setDept(e.department); scrollFlash('ppl-table', 60); }}>
+              {ds.icon}{e.department}</button>
             : <span className="ppl-dash">—</span>}</td>
-          <td className="ppl-role">{e.job_role_name || 'No role set'}</td>
-          <td><div className="ppl-readiness">
+          <td className="ppl-role">{e.job_role_name
+            ? <button className="ppl-rolebtn" title={`See what ${e.job_role_name} requires`}
+                onClick={ev => { stop(ev); nav('Role Requirements', { role: e.job_role_name }); }}>{e.job_role_name}</button>
+            : 'No role set'}</td>
+          <td><div className="ppl-readiness ppl-celllink" title="See skill gaps for this department"
+            onClick={ev => { stop(ev); nav('Skill Gaps', e.department ? { dept: e.department } : {}); }}>
             <div className="ppl-rbarwrap"><div className="ppl-rpct">{r.score != null ? `${r.score}%` : '—'}</div>
               <div className="ppl-rbar" role="progressbar" aria-valuenow={r.score ?? undefined}
                 aria-label={`${e.full_name} readiness ${r.score != null ? r.score + '%' : 'not known yet'}`}>
                 <div className={`ppl-rfill ppl-fill-${r.tone}`} style={{ width: `${mounted ? (r.score ?? 0) : 0}%`, transitionDelay: `${0.15 + Math.min(i, 12) * 0.06}s` }} /></div></div>
-            <span className={`ppl-status ppl-status-${r.tone}`}>
-              {r.tone === 'green' ? I.checkSm : r.tone === 'grey' ? I.help : I.trend}{r.label}</span>
+            <button className={`ppl-status ppl-status-${r.tone} ppl-cellbtn`} title="See skill gaps for this department"
+              onClick={ev => { stop(ev); nav('Skill Gaps', e.department ? { dept: e.department } : {}); }}>
+              {r.tone === 'green' ? I.checkSm : r.tone === 'grey' ? I.help : I.trend}{r.label}</button>
           </div></td>
-          <td>{e.pending_reviews ? <span className="ppl-wait">{I.hourSm}{e.pending_reviews} waiting</span>
+          <td>{e.pending_reviews ? <button className="ppl-wait ppl-cellbtn" title="Review these skills"
+              onClick={ev => { stop(ev); setDetailSection('review'); setSel(e.id); }}>{I.hourSm}{e.pending_reviews} waiting</button>
             : <span className="ppl-dash">—</span>}</td>
           <td><div className="ppl-rowactions" ref={menuId === e.id ? menuRef : undefined}>
-            <button className="ppl-btn ppl-btn-sm" onClick={() => setSel(e.id)}>Open</button>
+            <button className="ppl-btn ppl-btn-sm" onClick={ev => { stop(ev); setDetailSection(''); setSel(e.id); }}>Open</button>
             <button className="ppl-kebab" aria-label={`More actions for ${e.full_name}`} aria-haspopup="menu"
-              aria-expanded={menuId === e.id} onClick={() => setMenuId(menuId === e.id ? null : e.id)}>{I.dots}</button>
-            {menuId === e.id && <div className="ppl-menu" role="menu">
-              <button role="menuitem" onClick={() => { setMenuId(null); setSel(e.id); }}>{I.eye} Open profile</button>
+              aria-expanded={menuId === e.id} onClick={ev => { stop(ev); setMenuId(menuId === e.id ? null : e.id); }}>{I.dots}</button>
+            {menuId === e.id && <div className="ppl-menu" role="menu" onClick={stop}>
+              <button role="menuitem" onClick={() => { setMenuId(null); setDetailSection(''); setSel(e.id); }}>{I.eye} Open profile</button>
               {canEdit && <button role="menuitem" onClick={async () => { setMenuId(null);
                 try { await post(`/employees/${e.id}/gap-analysis`); toast(`Readiness re-checked for ${e.full_name}`); reloadAll(); }
                 catch (err) { errToast(err); } }}>{I.refresh} Re-check readiness</button>}
@@ -268,7 +305,7 @@ export default function People({ user, openId, clearOpen }: Any) {
           </div></td></tr>; })}</tbody>
       </table></div>
       : <div className="ppl-empty"><b>No people found</b>
-          {q || dept || role || status ? 'Try clearing a filter — or add someone new.'
+          {q || dept || role || status || peopleFilter ? 'Try clearing a filter — or add someone new.'
             : 'Add your first person, or import a spreadsheet of your team.'}</div>}
     </div>
     {showAdd && <AddPerson roles={asList(roles.data)} close={() => setShowAdd(false)} done={() => { setShowAdd(false); reloadAll(); }} />}
@@ -327,7 +364,8 @@ function ImportPeople({ close, done }: Any) {
 }
 
 /* ---------------- Employee detail ---------------- */
-export function EmployeeDetail({ id, user, back, roles = [] }: Any) {
+export function EmployeeDetail({ id, user, back, roles = [], go, section }: Any) {
+  const nav = go || (() => {});
   const emp = useFetch(() => get(`/employees/${id}`), [id]);
   const skills = useFetch(() => get(`/employees/${id}/skills`), [id]);
   const gap = useFetch(() => get(`/employees/${id}/gap-analysis`).catch(() => null), [id]);
@@ -349,6 +387,13 @@ export function EmployeeDetail({ id, user, back, roles = [] }: Any) {
   const r = readiness({ alignment_score: score, traffic_light: gap.data?.traffic_light ?? e.traffic_light });
   const cScore = useCountUp(score != null ? Math.round(score) : 0);
   const mounted = useMounted();
+  useEffect(() => {
+    if (!section || emp.loading) return;
+    const alias: Any = { review: 'review', skills: 'review', evidence: 'review', gaps: 'gaps',
+      readiness: 'gaps', plan: 'plan', training: 'plan', assessments: 'assessments',
+      documents: 'documents', resume: 'documents', agent: 'agent' };
+    scrollFlash('ppl-detail-' + (alias[section] || section), 450);
+  }, [section, emp.loading, id]);
   if (emp.loading) return <div className="ppl"><div className="ppl-loading" role="status"><span className="ppl-spin">◌</span>Loading profile…</div></div>;
   if (emp.error) return <div className="ppl">{back && <button className="ppl-btn ppl-btn-sm ppl-back" onClick={back}>{I.back} Back to People</button>}
     <div className="ppl-error" role="alert"><span>{emp.error}</span><button onClick={emp.reload}>Try again</button></div></div>;
@@ -366,12 +411,19 @@ export function EmployeeDetail({ id, user, back, roles = [] }: Any) {
         <div><h1>{e.full_name}</h1>
           <p className="ppl-detailmeta">{e.designation || 'Team member'}{e.department ? ` · ${e.department}` : ''} · {e.email}
             {e.years_experience != null ? ` · ${e.years_experience} yrs experience` : ''}<br />
-            Role they should match: <b>{e.job_role_name || 'Not set yet'}</b></p>
-          <span className={`ppl-status ppl-status-${r.tone}`} style={{ marginTop: 9 }}>
-            {r.tone === 'green' ? I.checkSm : r.tone === 'grey' ? I.help : I.trend}{r.label}</span></div>
+            Role they should match: {e.job_role_name
+              ? <button className="ppl-rolebtn" title={`See what ${e.job_role_name} requires`}
+                  onClick={() => nav('Role Requirements', { role: e.job_role_name })}>{e.job_role_name}</button>
+              : <b>Not set yet</b>}</p>
+          <button className={`ppl-status ppl-status-${r.tone} ppl-cellbtn`} style={{ marginTop: 9 }}
+            title="See skill gaps for this department"
+            onClick={() => nav('Skill Gaps', e.department ? { dept: e.department } : {})}>
+            {r.tone === 'green' ? I.checkSm : r.tone === 'grey' ? I.help : I.trend}{r.label}</button></div>
       </div>
       <div className="ppl-detailright">
-        <div className="ppl-bigring" role="img" aria-label={`Readiness ${score != null ? Math.round(score) + '%' : 'not known yet'} — ${r.label}`}>
+        <div className="ppl-bigring sg-clickable" id="ppl-detail-readiness"
+          {...clickProps(() => nav('Skill Gaps', e.department ? { dept: e.department } : {}), 'Go to Skill Gaps for this department')}
+          aria-label={`Readiness ${score != null ? Math.round(score) + '%' : 'not known yet'} — ${r.label}. Go to Skill Gaps`}>
           <svg width="104" height="104" viewBox="0 0 104 104">
             <circle className="ppl-track" cx="52" cy="52" r="44" fill="none" strokeWidth="10" />
             <circle className="ppl-val" cx="52" cy="52" r="44" fill="none" strokeWidth="10" stroke={ringColour}
@@ -391,10 +443,11 @@ export function EmployeeDetail({ id, user, back, roles = [] }: Any) {
         {typeof gap.data.summary === 'string' ? gap.data.summary : JSON.stringify(gap.data.summary)}</p>}
     </div>
 
-    {canEdit && <div className="ppl-card ppl-agent" style={{ animationDelay: '.1s' }}>
+    {canEdit && <div className="ppl-card ppl-agent sg-clickable" id="ppl-detail-agent" style={{ animationDelay: '.1s' }}
+      {...clickProps(() => nav('Agent Activity', asList(runs.data)[0]?.status ? { status: asList(runs.data)[0].status } : {}), 'Go to Agent Activity')}>
       {head(I.bot, '#ede9fe', '#7c3aed', 'Let the assistant do the legwork',
         <button className="ppl-btn ppl-btn-primary" disabled={!!busy}
-          onClick={async () => { const res = await act('wf', () => post(`/employees/${id}/agent-workflow`), 'Assistant finished — please review below'); if (res) setWorkflow(res); }}>
+          onClick={async ev => { stop(ev); const res = await act('wf', () => post(`/employees/${id}/agent-workflow`), 'Assistant finished — please review below'); if (res) setWorkflow(res); }}>
           {I.play}{busy === 'wf' ? 'Working…' : 'Run full check'}</button>)}
       <p className="ppl-muted">Reads the resume, finds skills with evidence, compares them with the role, and drafts a training plan.
         You stay in control: nothing counts as confirmed until you approve it.</p>
@@ -407,23 +460,28 @@ export function EmployeeDetail({ id, user, back, roles = [] }: Any) {
           <span><b>{s.label || s.agent}</b>{s.detail ? <span className="ppl-muted"> — {s.detail}</span> : ''}</span></li>; })}</ol>}
       {workflow?.status && String(workflow.status).match(/wait|paus|review/i) && <div className="ppl-paused">
         <span>Paused for your approval of the skills below.</span>
-        <button className="ppl-btn ppl-btn-primary ppl-btn-sm" onClick={async () => { const ids = asList(skills.data).filter((s: Any) => s.verification_status !== 'rejected').map((s: Any) => s.id);
+        <button className="ppl-btn ppl-btn-primary ppl-btn-sm" onClick={async ev => { stop(ev); const ids = asList(skills.data).filter((s: Any) => s.verification_status !== 'rejected').map((s: Any) => s.id);
           const res = await act('resume', () => post(`/agent-runs/${workflow.workflow_id}/resume`, { approved_skill_ids: ids }), 'Approved — finishing up'); if (res) setWorkflow(res); }}>
           Approve listed skills & continue</button></div>}
-      {!!asList(runs.data).length && <details className="ppl-details"><summary>Previous assistant runs</summary>
+      {!!asList(runs.data).length && <details className="ppl-details" onClick={stop}><summary>Previous assistant runs</summary>
         <ul>{asList(runs.data).map((run: Any, i: number) =>
-          <li key={i}>{fmtDate(run.created_at)} — {run.status}{run.detail ? `: ${run.detail}` : ''}</li>)}</ul></details>}
+          <li key={i} className="ppl-celllink" title="Go to Agent Activity"
+            onClick={() => nav('Agent Activity', run.status ? { status: run.status } : {})}>
+            {fmtDate(run.created_at)} — {run.status}{run.detail ? `: ${run.detail}` : ''}</li>)}</ul></details>}
     </div>}
 
     <div className="ppl-cols">
-      <div className="ppl-card" style={{ animationDelay: '.16s' }}>
-        {head(I.spark, '#dcfce7', '#16a34a', 'Skills and evidence')}
+      <div className="ppl-card" id="ppl-detail-review" style={{ animationDelay: '.16s' }}>
+        {head(I.spark, '#dcfce7', '#16a34a', 'Skills and evidence',
+          <button className="ppl-viewall" onClick={() => nav('Skills Library')}>Skills Library →</button>)}
         <p className="ppl-muted" style={{ marginBottom: 14 }}>“Claimed” is what the resume suggests. “Confirmed” is what you have verified — only confirmed skills count toward readiness.</p>
         {skills.loading ? <div className="ppl-loading" role="status"><span className="ppl-spin">◌</span>Loading skills…</div>
         : asList(skills.data).length ? asList(skills.data).map((s: Any, i: number) => {
           const confirmed = s.verification_status === 'confirmed' || s.verification_status === 'verified';
           const rejected = s.verification_status === 'rejected';
-          return <div key={s.id} className="ppl-skill" style={{ animationDelay: `${Math.min(i, 10) * 0.06}s` }}>
+          return <div key={s.id} className="ppl-skill sg-clickable" style={{ animationDelay: `${Math.min(i, 10) * 0.06}s` }}
+            {...clickProps(() => nav('Skills Library', { skill: s.skill_name, ...(s.category ? { category: s.category } : {}) }),
+              `Go to ${s.skill_name} in the Skills Library`)}>
             <div className="ppl-skilltop">
               <span className="ppl-skillname">{s.skill_name}{s.category && <span className="ppl-tag">{s.category}</span>}</span>
               <span className={`ppl-status ${confirmed ? 'ppl-status-green' : rejected ? 'ppl-status-red' : 'ppl-status-amber'}`}>
@@ -432,23 +490,23 @@ export function EmployeeDetail({ id, user, back, roles = [] }: Any) {
               {s.confidence != null ? ` · Confidence ${Math.round(s.confidence * (s.confidence <= 1 ? 100 : 1))}%` : ''}{s.source ? ` · Found in ${s.source}` : ''}</p>
             {s.evidence && <blockquote className="ppl-evidence">“{s.evidence}”</blockquote>}
             {canEdit && !rejected && <div className="ppl-skillactions">
-              <select aria-label={`Confirmed level for ${s.skill_name}`} className="ppl-select"
+              <select aria-label={`Confirmed level for ${s.skill_name}`} className="ppl-select" onClick={stop}
                 value={levels[s.id] ?? s.verified_level ?? s.claimed_level ?? 3}
                 onChange={(ev: Any) => setLevels({ ...levels, [s.id]: Number(ev.target.value) })}>
                 {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{LEVELS[n]}</option>)}</select>
               <button className="ppl-btn ppl-btn-primary ppl-btn-sm" disabled={!!busy}
-                onClick={() => act('rev', () => post(`/employees/${id}/skills/${s.id}/review`,
-                  { action: 'confirm', verified_level: levels[s.id] ?? s.verified_level ?? s.claimed_level ?? 3, tier: s.tier }), `${s.skill_name} confirmed ✓`)}>
+                onClick={ev => { stop(ev); act('rev', () => post(`/employees/${id}/skills/${s.id}/review`,
+                  { action: 'confirm', verified_level: levels[s.id] ?? s.verified_level ?? s.claimed_level ?? 3, tier: s.tier }), `${s.skill_name} confirmed ✓`); }}>
                 {I.checkSm}Confirm</button>
               <button className="ppl-btn ppl-btn-sm" disabled={!!busy}
-                onClick={() => act('rev', () => post(`/employees/${id}/skills/${s.id}/review`, { action: 'reject' }), `${s.skill_name} rejected`)}>Reject</button>
+                onClick={ev => { stop(ev); act('rev', () => post(`/employees/${id}/skills/${s.id}/review`, { action: 'reject' }), `${s.skill_name} rejected`); }}>Reject</button>
             </div>}
           </div>; })
         : <div className="ppl-empty"><b>No skills found yet</b>Paste a resume or upload a document, then run the full check.</div>}
       </div>
 
       <div className="ppl-stack">
-        {canEdit && <div className="ppl-card" style={{ animationDelay: '.22s' }}>
+        {canEdit && <div className="ppl-card" id="ppl-detail-documents" style={{ animationDelay: '.22s' }}>
           {head(I.file, '#e0f2fe', '#0369a1', 'Resume')}
           {e.resume_text && <details className="ppl-details" style={{ marginTop: 0, marginBottom: 12 }}>
             <summary>View saved resume text</summary><pre className="ppl-resumeview">{e.resume_text}</pre></details>}
@@ -467,17 +525,22 @@ export function EmployeeDetail({ id, user, back, roles = [] }: Any) {
                 await act('doc', () => post('/documents/upload', fd), 'Document uploaded'); docs.reload(); }} /></label>
           </div>
           {!!asList(docs.data).length && <ul className="ppl-doclist">{asList(docs.data).map((d: Any) =>
-            <li key={d.id}><span>{d.filename}</span><span>{d.status} · {fmtDate(d.created_at)}</span></li>)}</ul>}
+            <li key={d.id} className="sg-clickable" {...clickProps(() => scrollFlash('ppl-detail-documents', 60), 'Document on this profile')}>
+              <span>{d.filename}</span><span>{d.status} · {fmtDate(d.created_at)}</span></li>)}</ul>}
         </div>}
 
-        <div className="ppl-card" style={{ animationDelay: '.28s' }}>
+        <div className="ppl-card sg-clickable" id="ppl-detail-gaps" style={{ animationDelay: '.28s' }}
+          {...clickProps(() => nav('Skill Gaps', e.department ? { dept: e.department } : {}), 'Go to Skill Gaps for this department')}>
           {head(I.gap, '#ffe4e6', '#e11d48', 'Gap check against the role')}
           {gapItems.length ? gapItems.map((g: Any, i: number) => {
             const state = String(g.state || '');
             const kind = state.match(/met|no_gap|ok/i) ? ['#dcfce7', '#15803d', '✓']
               : state.match(/unknown|no_info|missing|insufficient/i) ? ['#f1f0f7', '#5b5480', '?']
               : state.match(/potential|unverified/i) ? ['#fef3c7', '#b45309', '!'] : ['#ffe4e6', '#be123c', '✕'];
-            return <div key={i} className="ppl-gapitem" style={{ animationDelay: `${Math.min(i, 10) * 0.05}s` }}>
+            return <div key={i} className="ppl-gapitem sg-clickable" style={{ animationDelay: `${Math.min(i, 10) * 0.05}s` }}
+              {...clickProps(() => nav('Skill Gaps', { skill: g.skill_name, ...(e.department ? { dept: e.department } : {}) }),
+                `Go to ${g.skill_name} in Skill Gaps`)}
+              onClick={ev => { stop(ev); nav('Skill Gaps', { skill: g.skill_name, ...(e.department ? { dept: e.department } : {}) }); }}>
               <span className="ppl-gapdot" style={{ background: kind[0], color: kind[1], fontWeight: 800, fontSize: 13 }}>{kind[2]}</span>
               <div><p><b>{g.skill_name}</b>{g.mandatory ? ' (must-have)' : ''} — needs {lvl(g.required_level)}, confirmed {lvl(g.verified_level)}
                 {g.claimed_level ? `, claimed ${lvl(g.claimed_level)}` : ''}</p>
@@ -485,20 +548,27 @@ export function EmployeeDetail({ id, user, back, roles = [] }: Any) {
           : <div className="ppl-empty"><b>No gap check yet</b>Set a role for this person, then re-check readiness.</div>}
           {!!asList(history.data).length && <div className="ppl-history"><h4>Readiness history</h4>
             <ul>{asList(history.data).map((h: Any) =>
-              <li key={h.id}><span>{fmtDate(h.created_at)}</span><b>{Math.round(h.alignment_score)}%</b></li>)}</ul></div>}
+              <li key={h.id} className="ppl-celllink" title="See readiness trends"
+                onClick={ev => { stop(ev); nav('Skill Gaps', { section: 'trends', ...(e.department ? { dept: e.department } : {}) }); }}>
+                <span>{fmtDate(h.created_at)}</span><b>{Math.round(h.alignment_score)}%</b></li>)}</ul></div>}
         </div>
 
-        <div className="ppl-card" style={{ animationDelay: '.34s' }}>
+        <div className="ppl-card sg-clickable" id="ppl-detail-plan" style={{ animationDelay: '.34s' }}
+          {...clickProps(() => nav('Training Plans', { planEmpId: id }), 'Go to Training Plans for this person')}>
           {head(I.plan, '#ede9fe', '#7c3aed', 'Training plan', canEdit ?
             <button className="ppl-btn ppl-btn-sm" disabled={!!busy}
-              onClick={() => act('plan', () => post(`/employees/${id}/learning-plans/generate`), 'Training plan created')}>Create plan</button> : null)}
-          <PlanList plans={asList(plans.data)} canEdit={canEdit} reload={plans.reload} />
+              onClick={ev => { stop(ev); act('plan', () => post(`/employees/${id}/learning-plans/generate`), 'Training plan created'); }}>Create plan</button> : null)}
+          <PlanList plans={asList(plans.data)} canEdit={canEdit} reload={plans.reload} go={nav} empId={id} />
         </div>
 
-        <div className="ppl-card" style={{ animationDelay: '.4s' }}>
+        <div className="ppl-card sg-clickable" id="ppl-detail-assessments" style={{ animationDelay: '.4s' }}
+          {...clickProps(() => nav('Assessments', { empId: id }), 'Go to Assessments for this person')}>
           {head(I.award, '#fef3c7', '#d97706', 'Assessments')}
           {asList(assess.data).length ? <ul className="ppl-assess">{asList(assess.data).map((a: Any, i: number) =>
-            <li key={i}><span>{a.title || a.skill_name || 'Assessment'}</span>
+            <li key={i} className="sg-clickable"
+              {...clickProps(() => nav('Assessments', a.skill_name ? { skill: a.skill_name, empId: id } : { empId: id }), 'Go to Assessments')}
+              onClick={ev => { stop(ev); nav('Assessments', a.skill_name ? { skill: a.skill_name, empId: id } : { empId: id }); }}>
+              <span>{a.title || a.skill_name || 'Assessment'}</span>
               <span className={`ppl-status ${a.status === 'completed' ? 'ppl-status-green' : 'ppl-status-amber'}`}>
                 {a.score != null ? `${Math.round(a.score)}%` : a.status || 'Assigned'}</span></li>)}</ul>
           : <div className="ppl-empty"><b>No assessments yet</b>Assign one from the Assessments page to verify a skill.</div>}
@@ -508,7 +578,7 @@ export function EmployeeDetail({ id, user, back, roles = [] }: Any) {
   </div>;
 }
 
-export function PlanList({ plans, canEdit, reload }: Any) {
+export function PlanList({ plans, canEdit, reload, go, empId }: Any) {
   const mounted = useMounted();
   if (!plans.length) return <div className="ppl-empty"><b>No training plan yet</b>Create one and it will target the biggest gaps first.</div>;
   return <div>{plans.map((p: Any) => {
@@ -521,13 +591,18 @@ export function PlanList({ plans, canEdit, reload }: Any) {
         <span className={`ppl-status ${p.status === 'approved' ? 'ppl-status-green' : 'ppl-status-amber'}`}>{p.status}</span>
         {!!items.length && <span className="ppl-tag">{doneCount} of {items.length} done</span>}</span>
       {canEdit && p.status !== 'approved' && <button className="ppl-btn ppl-btn-primary ppl-btn-sm"
-        onClick={async () => { try { await post(`/learning-plans/${p.id}/approve`); toast('Plan approved ✓'); reload(); } catch (err) { errToast(err); } }}>
+        onClick={async ev => { stop(ev); try { await post(`/learning-plans/${p.id}/approve`); toast('Plan approved ✓'); reload(); } catch (err) { errToast(err); } }}>
         {I.checkSm}Approve plan</button>}</div>
     {!!items.length && <div className="ppl-planbar" role="progressbar" aria-valuenow={Math.round(pct)} aria-label="Plan progress">
       <div className="ppl-planfill" style={{ width: `${mounted ? pct : 0}%` }} /></div>}
     <ol className="ppl-planitems">{items.map((it: Any) =>
-      <li key={it.id} className={`ppl-planitem ${it.status === 'completed' ? 'ppl-done' : ''}`}>
-      <p><b>{it.phase ? `${it.phase}: ` : ''}{it.title}</b> {it.skill_name && <span className="ppl-tag ppl-tag-blue">{it.skill_name}</span>}</p>
+      <li key={it.id} className={`ppl-planitem ${it.status === 'completed' ? 'ppl-done' : ''} ${go ? 'sg-clickable' : ''}`}
+        {...(go ? clickProps(() => go('Training Plans', empId ? { planEmpId: empId } : {}), 'Go to Training Plans') : {})}
+        onClick={go ? (ev: Any) => { stop(ev); go('Training Plans', empId ? { planEmpId: empId } : {}); } : undefined}>
+      <p><b>{it.phase ? `${it.phase}: ` : ''}{it.title}</b> {it.skill_name && (go
+        ? <button className="ppl-tag ppl-tag-blue ppl-cellbtn" title={`Go to ${it.skill_name} in the Skills Library`}
+            onClick={ev => { stop(ev); go('Skills Library', { skill: it.skill_name }); }}>{it.skill_name}</button>
+        : <span className="ppl-tag ppl-tag-blue">{it.skill_name}</span>)}</p>
       {it.objective && <p>Goal: {it.objective}</p>}
       <p>{it.resource_title ? `${it.resource_title} · ` : ''}{it.estimated_duration || ''}{it.difficulty ? ` · ${it.difficulty}` : ''}</p>
       {it.assignment && <p>Practice: {it.assignment}</p>}
@@ -536,7 +611,7 @@ export function PlanList({ plans, canEdit, reload }: Any) {
       <div className="ppl-planrow">
         <span className={`ppl-status ${it.status === 'completed' ? 'ppl-status-green' : it.status === 'in_progress' ? 'ppl-status-amber' : 'ppl-status-grey'}`}>
           {String(it.status || 'not started').replace('_', ' ')}</span>
-        <select aria-label="Update progress" className="ppl-select" value={it.status || 'not_started'}
+        <select aria-label="Update progress" className="ppl-select" onClick={stop} value={it.status || 'not_started'}
           onChange={async (ev: Any) => { try { await patch(`/learning-plan-items/${it.id}`, { status: ev.target.value }); toast('Progress saved'); reload(); } catch (err) { errToast(err); } }}>
           <option value="not_started">Not started</option><option value="in_progress">In progress</option><option value="completed">Completed ✓</option></select></div>
     </li>)}</ol></div>; })}</div>;

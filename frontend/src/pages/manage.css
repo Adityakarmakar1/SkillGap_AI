@@ -220,3 +220,22 @@
   .trn-page *,.asm-page *,.lib-page *,.rol-page *,.mgf-form *{animation:none!important;transition:none!important}
 }
 @media(max-width:760px){.rol-tpl{flex-wrap:wrap}.asm-row{flex-wrap:wrap}.trn-planrow .trn-btn{width:100%}}
+/* Interconnected cards */
+.trn-planrow.sg-clickable{border-radius:16px;padding:10px 12px;margin:-10px -12px}
+.trn-planrow.sg-clickable:hover{transform:none;background:#f8f6ff;box-shadow:none}
+.trn-planrow.sg-clickable::after,.asm-row.sg-clickable::after,.lib-skill.sg-clickable::after,
+.rol-row.sg-clickable::after,.trn-rescard.sg-clickable::after,.asm-assignrow.sg-clickable::after{display:none}
+.asm-chipbtn{border:0;cursor:pointer;font:inherit;transition:.18s}
+.asm-chipbtn:hover{background:#ddd6fe;color:#5b21b6;transform:translateY(-1px)}
+.asm-filterrow{display:inline-flex;flex-wrap:wrap;gap:8px}
+.asm-filterbtn{border:1px solid rgba(124,58,237,.18);background:#fff;color:#5b5480;border-radius:999px;
+  padding:8px 15px;font-size:13px;font-weight:700;cursor:pointer;transition:.18s}
+.asm-filterbtn:hover{color:#6d28d9;transform:translateY(-1px);box-shadow:0 8px 18px rgba(80,50,180,.12)}
+.asm-filterbtn.on{background:linear-gradient(90deg,#7c3aed,#a855f7);color:#fff;border-color:transparent;
+  box-shadow:0 8px 20px rgba(147,51,234,.35)}
+.lib-aliaschip{border:0;background:#f1efff;color:#6d28d9;border-radius:999px;padding:2px 9px;margin:2px 2px 0 0;
+  font:inherit;font-size:12px;font-weight:700;cursor:pointer;transition:.18s}
+.lib-aliaschip:hover{background:#ddd6fe;transform:translateY(-1px)}
+.rol-histrow.sg-clickable{border-radius:10px;padding-left:8px;padding-right:8px}
+.rol-histrow.sg-clickable:hover{transform:none;background:#f5f1ff;box-shadow:none}
+.rol-histrow.sg-clickable::after{display:none}

@@ -154,3 +154,14 @@
   .agt-runs-head .agt-btn{margin-left:0}
 }
 @media(prefers-reduced-motion:reduce){.agt-page *{animation:none!important;transition:none!important}}
+
+/* Interconnected cards */
+.agt-run-head.sg-clickable{cursor:pointer}
+.agt-run-head.sg-clickable::after{display:none}
+.agt-person-link.sg-clickable{display:inline-block}
+.agt-person-link.sg-clickable::after{display:none}
+.agt-person-link.sg-clickable:hover{color:#6d28d9;text-decoration:underline}
+.agt-trace li.sg-clickable{border-radius:12px;padding-left:8px;padding-right:24px}
+.agt-trace li.sg-clickable::after{top:4px;right:6px;font-size:11px}
+.agt-engine.sg-clickable{display:inline-block;border-radius:8px;padding:2px 8px}
+.agt-engine.sg-clickable::after{display:none}

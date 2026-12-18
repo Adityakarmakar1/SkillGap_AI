@@ -82,3 +82,27 @@ export const Modal = ({ title, onClose, children, wide }: Any) => (
 );
 export const fmtDate = (d: Any) => d ? new Date(d).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 export const asList = (d: Any): Any[] => Array.isArray(d) ? d : (d?.items || d?.results || d?.data || []);
+
+/* ---- Interconnected cards: shared navigation helpers ---- */
+export type NavParams = { empId?: number; people?: string; dept?: string; role?: string;
+  skill?: string; section?: string; status?: string; q?: string; category?: string; planEmpId?: number };
+export type Go = (page: string, params?: NavParams | number) => void;
+/** Spread onto a card element (with className including "sg-clickable") to make it a keyboard-accessible link. */
+export const clickProps = (onClick: () => void, label: string) => ({
+  role: 'link' as const, tabIndex: 0, 'aria-label': label, title: label,
+  onClick,
+  onKeyDown: (e: Any) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } },
+});
+/** For inner buttons/links inside a clickable card. */
+export const stop = (e: Any) => e.stopPropagation();
+/** Scroll to an element id and flash-highlight it (deep-link target). */
+export function scrollFlash(id?: string, delay = 350) {
+  if (!id) return;
+  setTimeout(() => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.remove('sg-flash'); void (el as Any).offsetWidth; el.classList.add('sg-flash');
+    setTimeout(() => el.classList.remove('sg-flash'), 2600);
+  }, delay);
+}

@@ -226,3 +226,15 @@
   .rep-page *,.int-page *,.how-page *,.set-page *{animation:none!important;transition:none!important}
   .rep-wave path.rep-wave-line{stroke-dashoffset:0}
 }
+
+/* Interconnected cards: nested/row clickables — keep the hover arrow clear of row-end controls */
+.int-tool.sg-clickable::after,.how-traffic-row.sg-clickable::after,.set-member.sg-clickable::after,
+.int-log li.sg-clickable::after,.how-pill.sg-clickable::after{top:4px;right:6px;font-size:11px}
+.int-env code.sg-clickable{cursor:pointer}
+.int-env code.sg-clickable::after{display:none}
+.set-rolechip.sg-clickable::after{display:none}
+.set-level-label.sg-clickable{display:block}
+.set-invites li.sg-clickable{border-radius:8px;padding:2px 6px}
+.set-audit li.sg-clickable{border-radius:10px;padding-left:6px;padding-right:22px}
+.how-traffic-row.sg-clickable{border-radius:10px;padding-left:6px;padding-right:20px}
+.int-log li.sg-clickable{padding-right:22px}

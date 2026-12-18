@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { post, toast, errToast, type Any } from '../api';
+import { clickProps, stop, scrollFlash } from '../ui';
 import './login.css';
 
 const DEMO = [
@@ -38,10 +39,18 @@ const FEATURES: [Any, string, string][] = [
   [I.trend, 'Track Progress', 'Measure skill development and impact'],
 ];
 
-function MockDashboard() {
-  return <div className="sg-mockwrap" aria-hidden>
-    <div className="sg-badge sg-badge-a">{I.spark}<span><b>AI-Powered</b><small>Skill Analysis</small></span></div>
-    <div className="sg-mock">
+function MockDashboard({ focusSignIn, openDemo }: Any) {
+  const inner = (fn: () => void, label: string) => ({
+    role: 'link' as const, tabIndex: 0, 'aria-label': label, title: label,
+    onClick: (e: Any) => { stop(e); fn(); },
+    onKeyDown: (e: Any) => { stop(e); if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } },
+  });
+  return <div className="sg-mockwrap sg-clickable"
+    {...clickProps(focusSignIn, 'Sign in to see your SkillGap AI dashboard')}>
+    <div className="sg-badge sg-badge-a sg-clickable"
+      {...inner(focusSignIn, 'Sign in for AI-powered skill analysis')}>
+      {I.spark}<span><b>AI-Powered</b><small>Skill Analysis</small></span></div>
+    <div className="sg-mock" aria-hidden>
       <div className="sg-mock-brand"><span style={{ display: 'flex', width: 26, height: 26, overflow: 'hidden' }}><span style={{ transform: 'scale(.565)', transformOrigin: 'top left', display: 'flex' }}>{I.logo}</span></span>SkillGap AI</div>
       <div className="sg-mock-nav"><span className="on">{I.home}</span><span>{I.people}</span><span>{I.chart}</span><span>{I.cap}</span></div>
       <div className="sg-mock-card">
@@ -63,7 +72,9 @@ function MockDashboard() {
         </div>
       </div>
     </div>
-    <div className="sg-badge sg-badge-b">{I.cap}<span><b>Learning Plans</b><small>Generated</small></span><span className="count">28</span></div>
+    <div className="sg-badge sg-badge-b sg-clickable"
+      {...inner(openDemo, 'Try a demo account to see generated learning plans')}>
+      {I.cap}<span><b>Learning Plans</b><small>Generated</small></span><span className="count">28</span></div>
   </div>;
 }
 
@@ -98,6 +109,12 @@ export default function Auth({ onAuth }: { onAuth: (r: Any) => void }) {
     reset: ['New Password', 'Choose a new password for your account'],
   };
   const social = (name: string) => toast(`${name} sign-in is not configured yet — please use your work email.`, 'err');
+  const focusSignIn = () => {
+    if (mode === 'reset') setMode('login');
+    scrollFlash('sg-signin-card', 60);
+    setTimeout(() => document.getElementById('sg-email-input')?.focus({ preventScroll: true }), 420);
+  };
+  const openDemo = () => { setMode('login'); setDemoOpen(true); scrollFlash('sg-demo', 60); };
   const field = (label: string, icon: Any, input: Any) => <div>
     <label className="sg-label">{label}</label>
     <div className="sg-inputwrap"><span className="ic">{icon}</span>{input}</div></div>;
@@ -112,19 +129,22 @@ export default function Auth({ onAuth }: { onAuth: (r: Any) => void }) {
     </svg>
     <div className="sg-shell">
       <section className="sg-hero">
-        <div className="sg-logo">{I.logo}<div><div className="sg-logo-name">SkillGap AI</div><div className="sg-logo-sub">Workforce Skill Intelligence</div></div></div>
+        <div className="sg-logo sg-clickable" {...clickProps(focusSignIn, 'Sign in to SkillGap AI')}>{I.logo}<div><div className="sg-logo-name">SkillGap AI</div><div className="sg-logo-sub">Workforce Skill Intelligence</div></div></div>
         <h1 className="sg-h1">Turn Workforce Skills<br/>into <span className="grad">Business Growth
           <svg className="sg-swoosh" viewBox="0 0 320 12" preserveAspectRatio="none" aria-hidden><path d="M4 9 C 90 2, 230 2, 316 7"/></svg></span></h1>
         <p className="sg-sub">AI-powered skill analysis to identify gaps, upskill employees, and build a future-ready team.</p>
-        <div className="sg-features">{FEATURES.map(([icon, t, s]) =>
-          <div className="sg-feature" key={t}><div className="sg-ficon">{icon}</div>
+        <div className="sg-features">{FEATURES.map(([icon, t, s], i) =>
+          <div className="sg-feature sg-clickable" key={t}
+            {...clickProps(i < 2 ? focusSignIn : openDemo,
+              i < 2 ? `Sign in — ${t}` : `Try a demo account — ${t}`)}>
+            <div className="sg-ficon">{icon}</div>
             <div><div className="sg-ftitle">{t}</div><div className="sg-fsub">{s}</div></div></div>)}</div>
       </section>
 
-      <MockDashboard/>
+      <MockDashboard focusSignIn={focusSignIn} openDemo={openDemo}/>
 
       <section className="sg-cardwrap">
-        <div className="sg-card">
+        <div className="sg-card" id="sg-signin-card">
           <h2>{heads[mode][0]}</h2><p className="lede">{heads[mode][1]}</p>
           <form className="sg-form" onSubmit={submit}>
             {mode === 'register' && <>
@@ -132,7 +152,7 @@ export default function Auth({ onAuth }: { onAuth: (r: Any) => void }) {
               {field('Organisation Name', I.building, <input className="sg-input" required value={f.org_name} onChange={set('org_name')} placeholder="e.g. Acme Ltd"/>)}
             </>}
             {mode !== 'reset' && field('Work Email', I.mail,
-              <input className="sg-input" required type="email" value={f.email} onChange={set('email')} autoComplete="email" placeholder="you@company.com"/>)}
+              <input className="sg-input" id="sg-email-input" required type="email" value={f.email} onChange={set('email')} autoComplete="email" placeholder="you@company.com"/>)}
             {(mode === 'login' || mode === 'register') && pwField('Password', 'password', mode === 'login' ? 'current-password' : 'new-password')}
             {mode === 'reset' && <>
               {field('Reset Code', I.key, <input className="sg-input" required value={f.token} onChange={set('token')} placeholder="Paste your reset code"/>)}
@@ -160,7 +180,7 @@ export default function Auth({ onAuth }: { onAuth: (r: Any) => void }) {
               <button type="button" className="sg-link" onClick={() => setMode('login')}>← Back to Sign In</button></p>}
           </form>
         </div>
-        <div className="sg-demo">
+        <div className="sg-demo" id="sg-demo">
           <button type="button" className="sg-demo-toggle" aria-expanded={demoOpen} onClick={() => setDemoOpen(!demoOpen)}>
             👋 Just exploring? Use a demo account {demoOpen ? '▴' : '▾'}</button>
           {demoOpen && <div className="sg-demo-panel">

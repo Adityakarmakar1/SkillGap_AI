@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { get, post, patch, put, download, toast, errToast, type Any } from '../api';
-import { useFetch, asList, fmtDate, LEVELS } from '../ui';
+import { useFetch, asList, fmtDate, LEVELS, clickProps, stop, scrollFlash } from '../ui';
 import { SimpleForm } from './Manage';
 import './misc.css';
 
@@ -41,6 +41,14 @@ const I = {
   gear: ic(<><circle cx="12" cy="12" r="3.4" /><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" /></>, 25),
   arrow: <span aria-hidden>→</span>,
 };
+
+/* Clickable element nested inside a clickable card: never trigger the parent. */
+const innerClick = (fn: () => void, label: string) => ({
+  role: 'link' as const, tabIndex: 0, 'aria-label': label, title: label,
+  onClick: (e: Any) => { stop(e); fn(); },
+  onKeyDown: (e: Any) => { stop(e); if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } },
+});
+const noNav = () => {};
 
 function Hero({ p, title, sub, art }: Any) {
   return <header className={`${p}-hero`}>{art}
@@ -99,12 +107,12 @@ function ReportsArt() {
 }
 
 const REPORT_DEFS = [
-  { type: 'org', t: 'Whole Organisation', s: 'Readiness and gaps across everyone.', icon: I.people, tone: 'purple', art: 'wave' },
-  { type: 'department', t: 'By Department', s: 'Compare departments side by side.', icon: I.layers, tone: 'blue', art: 'barsBlue' },
-  { type: 'role', t: 'By Role', s: 'How each role’s requirements are being met.', icon: I.brief, tone: 'green', art: 'barsGreen' },
-  { type: 'employee', t: 'One Person', s: 'A single person’s skills, gaps and plan.', icon: I.person, tone: 'orange', art: 'person' },
-  { type: 'learning', t: 'Training Progress', s: 'Plans created, approved and completed.', icon: I.cap, tone: 'purple', art: 'donut' },
-  { type: 'assessment', t: 'Assessment Results', s: 'Scores and who still needs review.', icon: I.award, tone: 'pink', art: 'assess' },
+  { type: 'org', t: 'Whole Organisation', s: 'Readiness and gaps across everyone.', icon: I.people, tone: 'purple', art: 'wave', dest: 'Team Overview' },
+  { type: 'department', t: 'By Department', s: 'Compare departments side by side.', icon: I.layers, tone: 'blue', art: 'barsBlue', dest: 'Skill Gaps' },
+  { type: 'role', t: 'By Role', s: 'How each role’s requirements are being met.', icon: I.brief, tone: 'green', art: 'barsGreen', dest: 'Role Requirements' },
+  { type: 'employee', t: 'One Person', s: 'A single person’s skills, gaps and plan.', icon: I.person, tone: 'orange', art: 'person', dest: 'People' },
+  { type: 'learning', t: 'Training Progress', s: 'Plans created, approved and completed.', icon: I.cap, tone: 'purple', art: 'donut', dest: 'Training Plans' },
+  { type: 'assessment', t: 'Assessment Results', s: 'Scores and who still needs review.', icon: I.award, tone: 'pink', art: 'assess', dest: 'Assessments' },
 ];
 
 function TrainingDonut({ emps }: Any) {
@@ -184,9 +192,11 @@ function ReportArt({ kind, emps }: Any) {
     </div></div>;
 }
 
-export function Reports() {
+export function Reports({ go, params }: Any) {
+  go = go || noNav; params = params || {};
   const emps = useFetch(() => get('/employees').catch(() => []));
-  const [empId, setEmpId] = useState('');
+  const [empId, setEmpId] = useState(params.empId ? String(params.empId) : '');
+  useEffect(() => { if (params.section) scrollFlash(`rep-${params.section}`); }, [params.section]);
   const [busy, setBusy] = useState('');
   const dl = async (type: string, format: string) => {
     setBusy(type + format);
@@ -201,23 +211,27 @@ export function Reports() {
       title={<>Rep<span className="rep-grad">orts</span></>}
       sub="Download a snapshot to share with leadership — as a spreadsheet (CSV) or a printable PDF." />
     <div className="rep-grid">
-      {REPORT_DEFS.map((r, i) => <article key={r.type} className={`rep-card rep-tint-${r.tone}`}
-        style={{ animationDelay: `${0.08 + i * 0.08}s` }}>
+      {REPORT_DEFS.map((r, i) => <article key={r.type} id={`rep-${r.type}`}
+        className={`rep-card rep-tint-${r.tone} sg-clickable`}
+        style={{ animationDelay: `${0.08 + i * 0.08}s` }}
+        {...clickProps(() => r.type === 'employee'
+          ? go('People', empId ? { empId: Number(empId) } : {})
+          : go(r.dest), `Go to ${r.dest} — where the ${r.t} report data comes from`)}>
         <div className="rep-head">
           <span className={`rep-chipicon rep-t-${r.tone}`}>{r.icon}</span>
           <div><h3>{r.t}</h3><p>{r.s}</p></div>
         </div>
         <div className="rep-artbox"><ReportArt kind={r.art} emps={emps.data} /></div>
-        {r.type === 'employee' && <select className="rep-select" value={empId}
+        {r.type === 'employee' && <select className="rep-select" value={empId} onClick={stop} onKeyDown={stop}
           onChange={e => setEmpId(e.target.value)} aria-label="Choose a person">
           <option value="">Choose a person…</option>
           {asList(emps.data).map((e: Any) => <option key={e.id} value={e.id}>{e.full_name}</option>)}
         </select>}
         <div className="rep-actions">
-          <button className="rep-btn" disabled={(r.type === 'employee' && !empId) || !!busy}
-            onClick={() => dl(r.type, 'csv')}>{busy === r.type + 'csv' ? <span className="rep-spin" /> : I.sheet}Spreadsheet</button>
-          <button className="rep-btn" disabled={(r.type === 'employee' && !empId) || !!busy}
-            onClick={() => dl(r.type, 'pdf')}>{busy === r.type + 'pdf' ? <span className="rep-spin" /> : I.doc}PDF</button>
+          <button className="rep-btn" disabled={(r.type === 'employee' && !empId) || !!busy} onKeyDown={stop}
+            onClick={e => { stop(e); dl(r.type, 'csv'); }}>{busy === r.type + 'csv' ? <span className="rep-spin" /> : I.sheet}Spreadsheet</button>
+          <button className="rep-btn" disabled={(r.type === 'employee' && !empId) || !!busy} onKeyDown={stop}
+            onClick={e => { stop(e); dl(r.type, 'pdf'); }}>{busy === r.type + 'pdf' ? <span className="rep-spin" /> : I.doc}PDF</button>
         </div>
       </article>)}
     </div>
@@ -294,11 +308,17 @@ const toolIcon = (name: string) =>
   : /notification/.test(name) && /manager/.test(name) ? I.people : /notification/.test(name) ? I.bell
   : /event/.test(name) ? I.cal : /document|resource/.test(name) ? I.doc : I.grid;
 
-export function Integrations() {
+export function Integrations({ go, params }: Any) {
+  go = go || noNav; params = params || {};
   const list = useFetch(() => get('/integrations'));
   const execs = useFetch(() => get('/integrations/executions').catch(() => []));
   const [out, setOut] = useState<Any>({});
   const [busy, setBusy] = useState('');
+  const [logTool, setLogTool] = useState(params.q || '');
+  useEffect(() => {
+    if (params.q) setLogTool(params.q);
+    if (params.section) scrollFlash(params.section === 'log' ? 'int-log' : `int-card-${params.section}`, 450);
+  }, [params.section, params.q]);
   const run = async (key: string, fn: () => Promise<Any>) => {
     setBusy(key); setOut((o: Any) => ({ ...o, [key]: 'Working…' }));
     try {
@@ -319,7 +339,10 @@ export function Integrations() {
     : items.length ? <div className="int-grid">
       {items.map((it: Any, idx: number) => {
         const connected = it.status === 'connected';
-        return <article key={it.name} className="int-card" style={{ animationDelay: `${0.08 + idx * 0.09}s` }}>
+        return <article key={it.name} id={`int-card-${it.name}`} className="int-card sg-clickable"
+          style={{ animationDelay: `${0.08 + idx * 0.09}s` }}
+          {...clickProps(() => scrollFlash((it.tools || []).length ? `int-tools-${it.name}` : 'int-log', 60),
+            `See the ${it.label || it.name} tools and activity`)}>
           <IntegrationSideArt name={it.name} />
           <div className="int-head">
             <span className="int-logo"><IntegrationLogo name={it.name} /></span>
@@ -328,37 +351,56 @@ export function Integrations() {
           </div>
           {!connected && !!it.env_vars?.length && <>
             <p className="int-connect">To connect, your admin adds these settings on the server:</p>
-            <div className="int-env">{it.env_vars.map((v: string) => <code key={v}>{v}</code>)}</div></>}
+            <div className="int-env">{it.env_vars.map((v: string) =>
+              <code key={v} className="sg-clickable"
+                {...innerClick(() => go('How It Works', { section: 'integrations' }),
+                  `How integrations and ${v} setup work`)}>{v}</code>)}</div></>}
           {connected && <p className="int-connect">Connected and ready — the tools below run for real.</p>}
-          <button className="int-btn int-btn-outline int-test" disabled={busy === it.name + ':test'}
-            onClick={() => run(it.name + ':test', () => post(`/integrations/${it.name}/test`))}>
+          <button className="int-btn int-btn-outline int-test" disabled={busy === it.name + ':test'} onKeyDown={stop}
+            onClick={e => { stop(e); run(it.name + ':test', () => post(`/integrations/${it.name}/test`)); }}>
             {busy === it.name + ':test' ? <span className="int-spin" /> : I.play}Test connection</button>
-          {out[it.name + ':test'] && <pre className="int-out">{out[it.name + ':test']}</pre>}
-          <ul className="int-tools">
+          {out[it.name + ':test'] && <pre className="int-out sg-clickable"
+            {...innerClick(() => { setLogTool(''); scrollFlash('int-log', 60); },
+              'See this test in the execution log')}>{out[it.name + ':test']}</pre>}
+          <ul className="int-tools" id={`int-tools-${it.name}`}>
             {(it.tools || []).map((t: Any, j: number) => <li key={t.name}>
-              <div className="int-tool" style={{ animationDelay: `${0.15 + j * 0.07}s` }}>
+              <div className="int-tool sg-clickable" style={{ animationDelay: `${0.15 + j * 0.07}s` }}
+                {...innerClick(() => { setLogTool(t.name); scrollFlash('int-log', 60); },
+                  `See ${t.name} calls in the execution log`)}>
                 <span className="int-tool-icon">{toolIcon(t.name)}</span>
                 <span className="int-tool-main"><b>{t.name}</b><small>{t.description}</small></span>
-                <button className="int-try" disabled={busy === `${it.name}:${t.name}`}
-                  onClick={() => run(`${it.name}:${t.name}`, () => post(`/integrations/${it.name}/tools/${t.name}/call`, { arguments: {} }))}>
+                <button className="int-try" disabled={busy === `${it.name}:${t.name}`} onKeyDown={stop}
+                  onClick={e => { stop(e); run(`${it.name}:${t.name}`, () => post(`/integrations/${it.name}/tools/${t.name}/call`, { arguments: {} })); }}>
                   {busy === `${it.name}:${t.name}` ? 'Working…' : <>Try it {I.arrow}</>}</button>
               </div>
-              {out[`${it.name}:${t.name}`] && <pre className="int-out">{out[`${it.name}:${t.name}`]}</pre>}
+              {out[`${it.name}:${t.name}`] && <pre className="int-out sg-clickable"
+                {...innerClick(() => { setLogTool(t.name); scrollFlash('int-log', 60); },
+                  `See ${t.name} in the execution log`)}>{out[`${it.name}:${t.name}`]}</pre>}
             </li>)}
           </ul>
         </article>;
       })}
-    </div> : <div className="int-card int-empty">No integrations were returned by the server.</div>}
-    <section className="int-card int-log" style={{ animationDelay: '.4s' }}>
+    </div> : <div className="int-card int-empty sg-clickable"
+      {...clickProps(() => go('How It Works', { section: 'integrations' }),
+        'How integrations work')}>No integrations were returned by the server.</div>}
+    <section className="int-card int-log sg-clickable" id="int-log" style={{ animationDelay: '.4s' }}
+      {...clickProps(() => go('Agent Activity', { section: 'runs' }), 'Go to Agent Activity')}>
       <div className="int-log-head"><span className="int-chipicon int-t-purple" style={{ width: 44, height: 44 }}>{I.bars}</span>
-        <h3>Recent Integration Activity</h3></div>
-      {asList(execs.data).length ? <ul>
-        {asList(execs.data).map((x: Any, i: number) => <li key={i}>
+        <h3>Recent Integration Activity{logTool ? ` · ${logTool}` : ''}</h3>
+        {logTool && <button className="int-try" onKeyDown={stop}
+          onClick={e => { stop(e); setLogTool(''); }}>Show all</button>}</div>
+      {asList(execs.data).filter((x: Any) => !logTool || x.tool === logTool).length ? <ul>
+        {asList(execs.data).filter((x: Any) => !logTool || x.tool === logTool).map((x: Any, i: number) =>
+          <li key={i} className="sg-clickable"
+            {...innerClick(() => go('Agent Activity', { section: 'runs' }),
+              `Go to Agent Activity — ${x.integration} ${x.tool}`)}>
           <span className="int-log-main"><b>{x.integration}</b> · {x.tool}
             {x.detail ? <small>{x.detail}</small> : null}</span>
           <span className={`int-badge ${/ok|success|done/i.test(String(x.status)) ? 'ok' : ''}`}>{x.status}</span>
           <time>{fmtDate(x.created_at)}</time></li>)}
-      </ul> : <p className="int-empty">No integration activity yet — test a connection or try a tool above, and every call will be logged here honestly.</p>}
+      </ul> : <p className="int-empty">{logTool
+        ? `No logged calls for ${logTool} yet — use its Try it button above and the call will appear here.`
+        : 'No integration activity yet — test a connection or try a tool above, and every call will be logged here honestly.'}</p>}
     </section>
   </div>;
 }
@@ -380,32 +422,35 @@ function HowArt() {
   </svg>;
 }
 
-export function HowItWorks() {
+export function HowItWorks({ go, params }: Any) {
+  go = go || noNav; params = params || {};
+  useEffect(() => { if (params.section) scrollFlash(`how-${params.section}`, 450); }, [params.section]);
   const flow: Any[] = [
-    [I.layers, 'Skill Level', '(1 Beginner – 5 Expert)', 'how-p-blue'],
-    [I.scale, 'Weight', '(importance for the role)', 'how-p-purple'],
-    [I.flag, 'Must-Have', '(optional)', 'how-p-amber'],
-    [I.target, 'Threshold', '(minimum acceptable level)', 'how-p-sky'],
-    [I.bars, 'Readiness Score', '', 'how-p-green'],
+    [I.layers, 'Skill Level', '(1 Beginner – 5 Expert)', 'how-p-blue', 'Skills Library', {}],
+    [I.scale, 'Weight', '(importance for the role)', 'how-p-purple', 'Role Requirements', {}],
+    [I.flag, 'Must-Have', '(optional)', 'how-p-amber', 'Role Requirements', {}],
+    [I.target, 'Threshold', '(minimum acceptable level)', 'how-p-sky', 'Role Requirements', {}],
+    [I.bars, 'Readiness Score', '', 'how-p-green', 'Skill Gaps', {}],
   ];
   const extra: Any[] = [
     [I.robot, 'purple', 'The Assistant (Agent Workflow)',
-      '“Run full check” executes a multi-agent workflow: a document agent parses uploads into searchable chunks, an extraction agent proposes skills (LLM when configured, otherwise a clearly labelled local keyword engine), a gap agent scores against the role, and a learning agent drafts a phased plan. The workflow pauses at a human-in-the-loop checkpoint: an HR reviewer approves which extracted skills to accept before scoring continues. Every step, its status and detail are recorded under Agent Activity.'],
+      '“Run full check” executes a multi-agent workflow: a document agent parses uploads into searchable chunks, an extraction agent proposes skills (LLM when configured, otherwise a clearly labelled local keyword engine), a gap agent scores against the role, and a learning agent drafts a phased plan. The workflow pauses at a human-in-the-loop checkpoint: an HR reviewer approves which extracted skills to accept before scoring continues. Every step, its status and detail are recorded under Agent Activity.', 'agents', 'Agent Activity', { section: 'runs' }],
     [I.checkCircle, 'green', 'Assessments',
-      'Multiple-choice questions are auto-marked against the correct option. Scenario questions are marked against a rubric; when the system cannot mark confidently, the attempt is flagged “needs human review” instead of inventing a score.'],
+      'Multiple-choice questions are auto-marked against the correct option. Scenario questions are marked against a rubric; when the system cannot mark confidently, the attempt is flagged “needs human review” instead of inventing a score.', 'assessments', 'Assessments', {}],
     [I.cap, 'blue', 'Training Plans',
-      'Plans are generated from confirmed gaps, ordered by importance, in phases. Each item states its objective, a recommended resource, estimated duration, a practice assignment, completion criteria and how it will be assessed. Plans require HR approval; item progress is tracked as not started / in progress / completed.'],
+      'Plans are generated from confirmed gaps, ordered by importance, in phases. Each item states its objective, a recommended resource, estimated duration, a practice assignment, completion criteria and how it will be assessed. Plans require HR approval; item progress is tracked as not started / in progress / completed.', 'training', 'Training Plans', {}],
     [I.plug, 'orange', 'Integrations & Honesty Labels',
-      'External tools (for example HRIS, LMS, calendar or messaging connectors) are exposed as callable tools. Each integration shows Connected or Not set up, the server settings it needs, a connection test, and a log of executions. Unconfigured integrations never fake a successful result.'],
+      'External tools (for example HRIS, LMS, calendar or messaging connectors) are exposed as callable tools. Each integration shows Connected or Not set up, the server settings it needs, a connection test, and a log of executions. Unconfigured integrations never fake a successful result.', 'integrations', 'Integrations', {}],
     [I.lock, 'pink', 'Privacy & Control',
-      'Access is role-based: admins and HR see the whole organisation, managers see their teams, and employees see only their own profile, plan and assessments. The backend enforces these rules on every request — hiding a button is never the only protection. Key actions are written to an audit log (Settings).'],
+      'Access is role-based: admins and HR see the whole organisation, managers see their teams, and employees see only their own profile, plan and assessments. The backend enforces these rules on every request — hiding a button is never the only protection. Key actions are written to an audit log (Settings).', 'privacy', 'Settings', { section: 'audit' }],
   ];
   return <div className="how-page">
     <Hero p="how" art={<HowArt />}
       title={<>How It <span className="how-grad">Works</span></>}
       sub="The full explanation, including the technical details we keep off the other pages." />
     <div className="how-stack">
-      <section className="how-card" style={{ animationDelay: '.08s' }}>
+      <section className="how-card sg-clickable" id="how-short" style={{ animationDelay: '.08s' }}
+        {...clickProps(() => go('Team Overview'), 'Go to Team Overview — see this in action')}>
         <div className="how-head">
           <span className="how-chipicon how-t-purple">{I.book}</span>
           <div><h3>The Short Version</h3>
@@ -415,14 +460,16 @@ export function HowItWorks() {
         </div>
       </section>
 
-      <section className="how-card" style={{ animationDelay: '.16s' }}>
+      <section className="how-card sg-clickable" id="how-score" style={{ animationDelay: '.16s' }}
+        {...clickProps(() => go('Skill Gaps'), 'Go to Skill Gaps — real readiness scores')}>
         <div className="how-head">
           <span className="how-chipicon how-t-purple">{I.calc}</span>
           <div><h3>How a Readiness Score is Calculated</h3></div>
         </div>
         <div className="how-flow">
-          {flow.map(([icon, t, s, cls], i) => <span key={t} style={{ display: 'contents' }}>
-            <div className={`how-pill ${cls}`} style={{ animationDelay: `${0.2 + i * 0.12}s` }}>
+          {flow.map(([icon, t, s, cls, dest, destParams], i) => <span key={t} style={{ display: 'contents' }}>
+            <div className={`how-pill ${cls} sg-clickable`} style={{ animationDelay: `${0.2 + i * 0.12}s` }}
+              {...innerClick(() => go(dest, destParams), `Go to ${dest} — ${t}`)}>
               <span className="how-pill-icon">{icon}</span>
               <span><b>{t}</b>{s && <small>{s}</small>}</span></div>
             {i < flow.length - 1 && <span className="how-arrow" aria-hidden>→</span>}
@@ -439,18 +486,28 @@ export function HowItWorks() {
           </ul>
           <div className="how-traffic">
             <h4>Traffic Lights (Readiness Score)</h4>
-            <div className="how-traffic-row"><i style={{ background: '#22c55e' }} />
+            <div className="how-traffic-row sg-clickable"
+              {...innerClick(() => go('People', { people: 'ready' }), 'See people who are ready for their role')}>
+              <i style={{ background: '#22c55e' }} />
               <span className="how-range how-r-green">≥ 80%</span><span>Ready — meets requirements</span></div>
-            <div className="how-traffic-row"><i style={{ background: '#f59e0b' }} />
+            <div className="how-traffic-row sg-clickable"
+              {...innerClick(() => go('People', { people: 'training' }), 'See people with small gaps who need training')}>
+              <i style={{ background: '#f59e0b' }} />
               <span className="how-range how-r-amber">55% – 79%</span><span>Small gaps — some improvement needed</span></div>
-            <div className="how-traffic-row"><i style={{ background: '#ef4444' }} />
+            <div className="how-traffic-row sg-clickable"
+              {...innerClick(() => go('People', { people: 'training' }), 'See people who need training')}>
+              <i style={{ background: '#ef4444' }} />
               <span className="how-range how-r-red">&lt; 55%</span><span>Needs training — significant gaps</span></div>
-            <div className="how-traffic-row"><i style={{ background: '#cbd5e1' }} />
+            <div className="how-traffic-row sg-clickable"
+              {...innerClick(() => go('People', { people: 'pending' }), 'See people with not enough information yet')}>
+              <i style={{ background: '#cbd5e1' }} />
               <span className="how-range" style={{ background: '#f1f5f9', color: '#64748b' }}>Unknown</span>
               <span>Not enough information yet</span></div>
           </div>
         </div>
-        <div className="how-callout">
+        <div className="how-callout sg-clickable"
+          {...innerClick(() => go('People', { people: 'pending' }),
+            'See people whose skills are still unknown / waiting for review')}>
           <span className="how-callout-icon">i</span>
           <span>Crucially, <b>“unknown” is not “lacking”</b>: a skill with no evidence is reported as unknown and prompts an
             assessment, rather than silently scoring zero without explanation. Every gap line carries a
@@ -458,7 +515,9 @@ export function HowItWorks() {
         </div>
       </section>
 
-      <section className="how-card" style={{ animationDelay: '.24s' }}>
+      <section className="how-card sg-clickable" id="how-claimed" style={{ animationDelay: '.24s' }}
+        {...clickProps(() => go('People', { people: 'pending' }),
+          'Go to People — skills waiting for review')}>
         <div className="how-claimed">
           <div className="how-head">
             <span className="how-chipicon how-t-purple">{I.award}</span>
@@ -469,15 +528,18 @@ export function HowItWorks() {
                 kept for audit but excluded from scoring.</p></div>
           </div>
           <div className="how-claimed-flow">
-            <div className="how-state how-p-blue" style={{ animationDelay: '.3s' }}>
+            <div className="how-state how-p-blue sg-clickable" style={{ animationDelay: '.3s' }}
+              {...innerClick(() => go('People', { people: 'pending' }), 'See claimed skills waiting for review')}>
               <span className="how-state-icon">{I.doc}</span><b>Claimed</b>
               <small>From resume<br />(with evidence)</small></div>
             <span className="how-arrow" aria-hidden>→</span>
-            <div className="how-state how-p-green" style={{ animationDelay: '.45s' }}>
+            <div className="how-state how-p-green sg-clickable" style={{ animationDelay: '.45s' }}
+              {...innerClick(() => go('People', { people: 'ready' }), 'See people with confirmed skills who are ready')}>
               <span className="how-state-icon">{I.checkCircle}</span><b>Confirmed</b>
               <small>Verified by HR<br />(or by assessment)</small></div>
             <span className="how-arrow" aria-hidden>→</span>
-            <div className="how-state how-p-pink" style={{ animationDelay: '.6s' }}>
+            <div className="how-state how-p-pink sg-clickable" style={{ animationDelay: '.6s' }}
+              {...innerClick(() => go('People', { people: 'pending' }), 'Go to People — review claimed skills')}>
               <span className="how-state-icon">{I.xCircle}</span><b>Rejected</b>
               <small>Excluded<br />from scoring</small></div>
           </div>
@@ -485,8 +547,10 @@ export function HowItWorks() {
       </section>
 
       <div className="how-grid2">
-        {extra.map(([icon, tone, t, body], i) =>
-          <section key={t} className="how-card" style={{ animationDelay: `${0.3 + i * 0.08}s` }}>
+        {extra.map(([icon, tone, t, body, sec, dest, destParams], i) =>
+          <section key={t} id={`how-${sec}`} className="how-card sg-clickable"
+            style={{ animationDelay: `${0.3 + i * 0.08}s` }}
+            {...clickProps(() => go(dest, destParams), `Go to ${dest} — ${t}`)}>
             <div className="how-head">
               <span className={`how-chipicon how-t-${tone}`}>{icon}</span>
               <div><h3 style={{ fontSize: 17 }}>{t}</h3><p>{body}</p></div>
@@ -526,12 +590,16 @@ const ROLE_TONES: Any = {
 };
 const AVA_TONES = [['#ede9fe', '#7c3aed'], ['#dbeafe', '#2563eb'], ['#ffedd5', '#ea580c'],
   ['#dcfce7', '#16a34a'], ['#fce7f3', '#db2777'], ['#ccfbf1', '#0d9488']];
-const roleChip = (role: string) => {
+const roleChip = (role: string, go?: Any) => {
   const [bg, fg] = ROLE_TONES[role] || ['#f1efff', '#6d28d9'];
-  return <span className="set-rolechip" style={{ background: bg, color: fg }}>{role}</span>;
+  if (!go) return <span className="set-rolechip" style={{ background: bg, color: fg }}>{role}</span>;
+  return <span className="set-rolechip sg-clickable" style={{ background: bg, color: fg }}
+    {...innerClick(() => go('How It Works', { section: 'privacy' }),
+      `How the ${role} role and access control work`)}>{role}</span>;
 };
 
-export function Settings({ user, org, refreshOrg }: Any) {
+export function Settings({ user, org, refreshOrg, go, params }: Any) {
+  go = go || noNav; params = params || {};
   const members = useFetch(() => get('/organizations/members').catch(() => []));
   const invites = useFetch(() => get('/organizations/invitations').catch(() => []));
   const levels = useFetch(() => get('/proficiency-levels').catch(() => []));
@@ -542,15 +610,24 @@ export function Settings({ user, org, refreshOrg }: Any) {
   const [lvlRows, setLvlRows] = useState<Any[] | null>(null);
   const [saving, setSaving] = useState('');
   useEffect(() => { if (org?.name && !orgName) setOrgName(org.name); }, [org?.name]); // eslint-disable-line
+  useEffect(() => {
+    if (!params.section) return;
+    const t = setTimeout(() => {
+      const id = `set-${params.section}`;
+      scrollFlash(document.getElementById(id) ? id : 'set-organisation', 60);
+    }, 450);
+    return () => clearTimeout(t);
+  }, [params.section]);
   const rows = lvlRows ?? asList(levels.data);
   return <div className="set-page">
     <Hero p="set" art={<SettingsArt />}
       title={<>Sett<span className="set-grad">ings</span></>}
       sub="Your organisation, who can sign in, and what each skill level means." />
     <div className="set-stack">
-      <section className="set-card" style={{ animationDelay: '.08s' }}>
+      <section className="set-card" id="set-organisation" style={{ animationDelay: '.08s' }}>
         <div className="set-org">
-          <div className="set-org-main">
+          <div className="set-org-main sg-clickable"
+            {...clickProps(() => scrollFlash('set-organisation', 60), 'Organisation settings')}>
             <span className="set-chipicon set-t-purple">{I.building}</span>
             <div><h3>Organisation</h3><p>Your company and your role in it.</p></div>
           </div>
@@ -561,43 +638,55 @@ export function Settings({ user, org, refreshOrg }: Any) {
           }}>
             <div className="set-org-row">
               <input className="set-input" value={orgName} onChange={e => setOrgName(e.target.value)}
+                onClick={stop} onKeyDown={stop}
                 aria-label="Organisation name" placeholder="Organisation name" />
-              <button className="set-btn set-btn-grad" type="submit" disabled={saving === 'org'}>
+              <button className="set-btn set-btn-grad" type="submit" disabled={saving === 'org'}
+                onClick={stop} onKeyDown={stop}>
                 {saving === 'org' ? <span className="set-spin" /> : null}Save</button>
             </div>
-            <p className="set-signed">You are signed in as {user?.name} ({user?.email}) · role: {roleChip(user?.role)}</p>
+            <p className="set-signed">You are signed in as {user?.name} ({user?.email}) · role: {roleChip(user?.role, go)}</p>
           </form>
         </div>
       </section>
 
-      <section className="set-card" style={{ animationDelay: '.16s' }}>
-        <div className="set-head">
+      <section className="set-card" id="set-users" style={{ animationDelay: '.16s' }}>
+        <div className="set-head sg-clickable"
+          {...clickProps(() => scrollFlash('set-users', 60), 'People who can sign in')}>
           <span className="set-chipicon set-t-purple">{I.people}</span>
           <div><h3>People Who Can Sign In</h3><p>Manage users and their access roles.</p></div>
-          <button className="set-btn set-btn-grad" onClick={() => setInvite(true)}>+ Invite Someone</button>
+          <button className="set-btn set-btn-grad" onKeyDown={stop}
+            onClick={e => { stop(e); setInvite(true); }}>+ Invite Someone</button>
         </div>
         {members.loading ? <div className="set-loading"><span className="set-spin" />Loading people…</div>
         : asList(members.data).length ? <ul className="set-members">
           {asList(members.data).map((m: Any, i: number) => {
             const [bg, fg] = AVA_TONES[i % AVA_TONES.length];
-            return <li key={m.id} className="set-member" style={{ animationDelay: `${i * 0.06}s` }}>
+            return <li key={m.id} className="set-member sg-clickable" style={{ animationDelay: `${i * 0.06}s` }}
+              {...clickProps(() => go('People', { q: m.email || m.name }), `Find ${m.name} on the People page`)}>
               <span className="set-member-ava" style={{ background: bg, color: fg }}>{I.person}</span>
-              <b>{m.name}</b><span className="set-email">{m.email}</span>{roleChip(m.role)}</li>;
+              <b>{m.name}</b><span className="set-email">{m.email}</span>{roleChip(m.role, go)}</li>;
           })}
-        </ul> : <p className="set-empty">No members listed yet.</p>}
-        {!!asList(invites.data).length && <div className="set-invites">
+        </ul> : <p className="set-empty sg-clickable"
+          {...clickProps(() => go('People'), 'Go to People')}>No members listed yet.</p>}
+        <div id="set-invitations" />
+        {!!asList(invites.data).length && <div className="set-invites sg-clickable"
+          {...clickProps(() => scrollFlash('set-invitations', 60), 'Invitations sent')}>
           <h4>Invitations sent</h4>
           <ul>{asList(invites.data).map((iv: Any, i: number) =>
-            <li key={i}>{iv.email} · {iv.role} · {iv.status || 'pending'}</li>)}</ul>
+            <li key={i} className="sg-clickable"
+              {...innerClick(() => go('People', { q: iv.email }), `Find ${iv.email} on the People page`)}>
+              {iv.email} · {iv.role} · {iv.status || 'pending'}</li>)}</ul>
         </div>}
         {lastInvite?.invite_link && <div className="set-invite-link">
           <span>Share this invite link:</span><code>{lastInvite.invite_link}</code>
-          <button className="set-btn" onClick={() => { navigator.clipboard?.writeText(lastInvite.invite_link); toast('Link copied'); }}>Copy</button>
+          <button className="set-btn" onKeyDown={stop}
+            onClick={e => { stop(e); navigator.clipboard?.writeText(lastInvite.invite_link); toast('Link copied'); }}>Copy</button>
         </div>}
       </section>
 
-      <section className="set-card" style={{ animationDelay: '.24s' }}>
-        <div className="set-head">
+      <section className="set-card" id="set-levels" style={{ animationDelay: '.24s' }}>
+        <div className="set-head sg-clickable"
+          {...clickProps(() => scrollFlash('set-levels', 60), 'What each skill level means')}>
           <span className="set-chipicon set-t-purple">{I.layers}</span>
           <div><h3>What Each Skill Level Means</h3><p>Edit the names and plain-words descriptions, then save.</p></div>
         </div>
@@ -606,33 +695,39 @@ export function Settings({ user, org, refreshOrg }: Any) {
           <div className="set-levels">
             {rows.map((l: Any, i: number) => <div key={l.level ?? i} className="set-level"
               style={{ animationDelay: `${i * 0.07}s` }}>
-              <span className="set-level-label">{l.level}. {LEVELS[l.level] || l.name}</span>
-              <input className="set-input set-level-name" value={l.name || ''}
+              <span className="set-level-label sg-clickable"
+                {...clickProps(() => go('Skills Library'), 'Go to Skills Library — skills at every level')}>
+                {l.level}. {LEVELS[l.level] || l.name}</span>
+              <input className="set-input set-level-name" value={l.name || ''} onClick={stop} onKeyDown={stop}
                 aria-label={`Name for level ${l.level}`}
                 onChange={e => setLvlRows(rows.map((r, j) => j === i ? { ...r, name: e.target.value } : r))} />
-              <input className="set-input" value={l.description || ''}
+              <input className="set-input" value={l.description || ''} onClick={stop} onKeyDown={stop}
                 placeholder="Plain-words description…" aria-label={`Description for level ${l.level}`}
                 onChange={e => setLvlRows(rows.map((r, j) => j === i ? { ...r, description: e.target.value } : r))} />
             </div>)}
           </div>
-          <button className="set-btn set-btn-grad set-level-save" disabled={saving === 'levels'}
-            onClick={async () => {
+          <button className="set-btn set-btn-grad set-level-save" disabled={saving === 'levels'} onKeyDown={stop}
+            onClick={async e => { stop(e);
               setSaving('levels');
               try { await put('/proficiency-levels', { levels: rows }); toast('Level descriptions saved'); }
               catch (e) { errToast(e); } finally { setSaving(''); }
             }}>{saving === 'levels' ? <span className="set-spin" /> : null}Save level descriptions</button>
-        </> : <p className="set-empty">Levels not available.</p>}
+        </> : <p className="set-empty sg-clickable"
+          {...clickProps(() => go('Skills Library'), 'Go to Skills Library')}>Levels not available.</p>}
       </section>
 
-      {audit.data && <section className="set-card set-audit" style={{ animationDelay: '.32s' }}>
-        <div className="set-head">
+      {audit.data && <section className="set-card set-audit" id="set-audit" style={{ animationDelay: '.32s' }}>
+        <div className="set-head sg-clickable"
+          {...clickProps(() => scrollFlash('set-audit', 60), 'Audit log — who did what')}>
           <span className="set-chipicon set-t-blue">{I.shield}</span>
           <div><h3>Audit Log — Who Did What</h3><p>Key actions, recorded as they happen.</p></div>
         </div>
         {asList(audit.data).length ? <ul>
-          {asList(audit.data).map((a: Any, i: number) => <li key={i}>
-            <span><b>{a.actor}</b> {a.action}{a.detail ? ` — ${a.detail}` : ''}</span>
-            <time>{fmtDate(a.created_at)}</time></li>)}
+          {asList(audit.data).map((a: Any, i: number) =>
+            <li key={i} className="sg-clickable"
+              {...clickProps(() => go('People', { q: a.actor }), `Find ${a.actor} on the People page`)}>
+              <span><b>{a.actor}</b> {a.action}{a.detail ? ` — ${a.detail}` : ''}</span>
+              <time>{fmtDate(a.created_at)}</time></li>)}
         </ul> : <p className="set-empty">Nothing recorded yet.</p>}
       </section>}
     </div>

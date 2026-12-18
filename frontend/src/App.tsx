@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { get, post, getToken, setToken, type Any } from './api';
-import { Loading, fmtDate, asList } from './ui';
+import { Loading, fmtDate, asList, type NavParams } from './ui';
 import Auth from './pages/Auth';
 import Overview from './pages/Overview';
 import People, { EmployeeDetail } from './pages/People';
@@ -60,6 +60,7 @@ export default function App() {
   const [checking, setChecking] = useState(!!getToken());
   const [page, setPage] = useState('Team Overview');
   const [openEmp, setOpenEmp] = useState<number | null>(null);
+  const [navParams, setNavParams] = useState<NavParams>({});
   const [menu, setMenu] = useState(false);
   const [notifs, setNotifs] = useState<Any[]>([]);
   const [showNotifs, setShowNotifs] = useState(false);
@@ -85,7 +86,7 @@ export default function App() {
   const isEmployee = user.role === 'employee';
   const nav = isEmployee ? EMPLOYEE_NAV : NAV;
   const current = isEmployee && !EMPLOYEE_NAV.includes(page) ? 'My Profile' : page;
-  const go = (p: string, empId?: number) => { setPage(p); if (empId) setOpenEmp(empId); setMenu(false); setResults([]); setQuery(''); };
+  const go = (p: string, params?: NavParams | number) => { const pr: NavParams = typeof params === 'number' ? { empId: params } : (params || {}); setPage(p); setNavParams(pr); if (pr.empId) setOpenEmp(pr.empId); setMenu(false); setResults([]); setQuery(''); window.scrollTo({ top: 0 }); };
   const unread = notifs.filter(n => !n.is_read).length;
   const myEmpId = user.employee_id ?? user.id;
   const roleLabel = ROLE_LABEL[user.role] || user.role;
@@ -100,8 +101,8 @@ export default function App() {
   return <div className="sg-appshell">
     {menu && <div className="sg-scrim" onClick={() => setMenu(false)} />}
     <aside className={`sg-side ${menu ? 'open' : ''}`}>
-      <div className="sg-brand">{LOGO}<div><b>SkillGap AI</b><small>Workforce Skill Intelligence</small></div></div>
-      <button className="sg-orgpill" onClick={() => go(isEmployee ? 'My Profile' : 'Team Overview')} title="Your organisation">
+      <div className="sg-brand sg-clickable" role="link" tabIndex={0} aria-label="Go to Team Overview" onClick={() => go(isEmployee ? 'My Profile' : 'Team Overview')} onKeyDown={e => { if (e.key === 'Enter') go(isEmployee ? 'My Profile' : 'Team Overview'); }}>{LOGO}<div><b>SkillGap AI</b><small>Workforce Skill Intelligence</small></div></div>
+      <button className="sg-orgpill" onClick={() => go(isEmployee ? 'My Profile' : 'Settings', { section: 'organisation' })} title="Organisation settings">
         {ic(<><rect x="5" y="3" width="14" height="18" rx="1.5" /><path d="M9 8h2M13 8h2M9 12h2M13 12h2M10 21v-3h4v3" /></>)}
         <span>{org?.name || 'Your organisation'}</span>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="m6 9 6 6 6-6" /></svg>
@@ -125,7 +126,7 @@ export default function App() {
     <div className="sg-main">
       <header className="sg-top">
         <button className="sg-burger" aria-label="Open menu" onClick={() => setMenu(true)}>☰</button>
-        <button className="sg-org" onClick={() => go(isEmployee ? 'My Profile' : 'Team Overview')}>
+        <button className="sg-org" onClick={() => go(isEmployee ? 'My Profile' : 'Settings', { section: 'organisation' })} title="Organisation settings">
           {ic(<><rect x="5" y="3" width="14" height="18" rx="1.5" /><path d="M9 8h2M13 8h2M9 12h2M13 12h2M10 21v-3h4v3" /></>)}
           <span>{org?.name || 'Your organisation'}</span>
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="m6 9 6 6 6-6" /></svg>
@@ -148,11 +149,11 @@ export default function App() {
           {showNotifs && <div className="absolute right-0 mt-2 w-80 max-w-[90vw] bg-white rounded-2xl shadow-xl border border-slate-200 p-3 z-40">
             <p className="font-semibold text-sm mb-2">Notifications</p>
             {notifs.length ? <ul className="space-y-2 max-h-80 overflow-auto">{notifs.map(n =>
-              <li key={n.id} className={`text-sm rounded-lg p-2.5 ${n.is_read ? 'bg-slate-50' : 'bg-brand-50'}`}>
+              <li key={n.id} className={`text-sm rounded-lg p-2.5 cursor-pointer hover:ring-2 hover:ring-violet-300 ${n.is_read ? 'bg-slate-50' : 'bg-brand-50'}`} title="Open related page" onClick={() => { setShowNotifs(false); const t = `${n.title} ${n.body}`.toLowerCase(); go(/agent|workflow|approval/.test(t) ? 'Agent Activity' : /assessment/.test(t) ? 'Assessments' : /plan|learning|training/.test(t) ? 'Training Plans' : /skill|review|evidence/.test(t) ? 'People' : 'Team Overview', /review|evidence|pending/.test(t) ? { people: 'pending' } : /approval|pending/.test(t) ? { status: 'pending' } : {}); }}>
                 <p className="font-medium">{n.title}</p><p className="text-slate-600">{n.body}</p>
                 <p className="text-xs text-slate-500 mt-1">{fmtDate(n.created_at)}
-                  {!n.is_read && <button className="text-brand-700 underline ml-2" onClick={async () => {
-                    await post(`/notifications/${n.id}/read`).catch(() => {}); loadNotifs(); }}>Mark read</button>}</p></li>)}</ul>
+                  {!n.is_read && <button className="text-brand-700 underline ml-2" onClick={async (e: Any) => {
+                    e.stopPropagation(); await post(`/notifications/${n.id}/read`).catch(() => {}); loadNotifs(); }}>Mark read</button>}</p></li>)}</ul>
             : <p className="text-sm text-slate-500">Nothing new. 🎉</p>}
           </div>}
         </div>
@@ -163,22 +164,22 @@ export default function App() {
       </header>
 
       <main className="sg-content">
-        {current === 'Team Overview' && <Overview go={go} />}
-        {current === 'People' && <People user={user} openId={openEmp} clearOpen={() => setOpenEmp(null)} />}
+        {current === 'Team Overview' && <Overview go={go} params={navParams} />}
+        {current === 'People' && <People user={user} openId={openEmp} clearOpen={() => setOpenEmp(null)} go={go} params={navParams} />}
         {current === 'My Profile' && <div className="space-y-4">
           <div><h1 className="text-2xl font-bold text-ink">My Profile</h1>
             <p className="text-slate-600 text-sm mt-1">Your confirmed skills, gaps and training plan.</p></div>
-          <EmployeeDetail id={myEmpId} user={user} /></div>}
-        {current === 'Skill Gaps' && <SkillGaps />}
-        {current === 'Training Plans' && <Training user={user} />}
-        {current === 'Assessments' && <Assessments user={user} />}
-        {current === 'Skills Library' && <SkillsLibrary />}
-        {current === 'Role Requirements' && <Roles />}
-        {current === 'Reports' && <Reports />}
-        {current === 'Integrations' && <Integrations />}
-        {current === 'Agent Activity' && <AgentActivity />}
-        {current === 'How It Works' && <HowItWorks />}
-        {current === 'Settings' && <Settings user={user} org={org} refreshOrg={loadMe} />}
+          <EmployeeDetail id={myEmpId} user={user} go={go} /></div>}
+        {current === 'Skill Gaps' && <SkillGaps go={go} params={navParams} />}
+        {current === 'Training Plans' && <Training user={user} go={go} params={navParams} />}
+        {current === 'Assessments' && <Assessments user={user} go={go} params={navParams} />}
+        {current === 'Skills Library' && <SkillsLibrary go={go} params={navParams} />}
+        {current === 'Role Requirements' && <Roles go={go} params={navParams} />}
+        {current === 'Reports' && <Reports go={go} params={navParams} />}
+        {current === 'Integrations' && <Integrations go={go} params={navParams} />}
+        {current === 'Agent Activity' && <AgentActivity go={go} params={navParams} />}
+        {current === 'How It Works' && <HowItWorks go={go} params={navParams} />}
+        {current === 'Settings' && <Settings user={user} org={org} refreshOrg={loadMe} go={go} params={navParams} />}
       </main>
       <footer className="sg-foot">SkillGap AI — confirmed skills only count toward readiness; unknown never means lacking.</footer>
     </div>

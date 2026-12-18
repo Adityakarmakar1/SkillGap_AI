@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { get, post, toast, errToast, type Any } from '../api';
-import { useFetch, asList, fmtDate, lvl } from '../ui';
+import { useFetch, asList, fmtDate, lvl, clickProps, stop, scrollFlash } from '../ui';
 import './agent.css';
 
 /* Agent Activity — reference-matched. Real data only: /agent-runs,
@@ -130,7 +130,14 @@ function EmptyArt() {
   </svg>;
 }
 
-export default function AgentActivity() {
+const innerClick = (fn: () => void, label: string) => ({
+  role: 'link' as const, tabIndex: 0, 'aria-label': label, title: label,
+  onClick: (e: Any) => { stop(e); fn(); },
+  onKeyDown: (e: Any) => { stop(e); if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } },
+});
+
+export default function AgentActivity({ go, params }: Any) {
+  go = go || (() => {}); params = params || {};
   const runsQ = useFetch(() => get('/agent-runs'));
   const empsQ = useFetch(() => get('/employees').catch(() => []));
   const healthQ = useFetch(() => fetch('/health').then(r => r.json()).catch(() => null));
@@ -139,6 +146,14 @@ export default function AgentActivity() {
   const [picker, setPicker] = useState(false);
   const [pick, setPick] = useState('');
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const st = String(params.status || '').toLowerCase();
+    if (st) setFilter(st === 'pending' || st === 'waiting' ? 'waiting'
+      : st === 'completed' || st === 'done' ? 'done'
+      : st === 'attention' ? 'attention' : 'all');
+    if (params.section || st) scrollFlash(`agt-${params.section || 'runs'}`, 450);
+  }, [params.status, params.section]);
+  const showRuns = (f: string) => { setFilter(f); scrollFlash('agt-runs', 60); };
   const runs = asList(runsQ.data);
   const emps = asList(empsQ.data);
   const empById: Any = useMemo(() => Object.fromEntries(emps.map((e: Any) => [e.id, e])), [emps]);
@@ -195,7 +210,8 @@ export default function AgentActivity() {
     </header>
 
     <div className="agt-stats">
-      <div className="agt-card agt-stat agt-tint-green" style={{ animationDelay: '.05s' }}>
+      <div className="agt-card agt-stat agt-tint-green sg-clickable" style={{ animationDelay: '.05s' }}
+        {...clickProps(() => showRuns('all'), 'See assistant runs')}>
         <span className={`agt-chipicon ${healthQ.loading ? 'agt-t-purple' : healthQ.data ? 'agt-t-green' : 'agt-t-red'}`}>{I.check}</span>
         <div>
           <h3>System Status</h3>
@@ -209,22 +225,25 @@ export default function AgentActivity() {
             ? <span className="agt-live"><i />Live</span>
             : <span className="agt-live off"><i />Offline</span>}
       </div>
-      <div className="agt-card agt-stat agt-tint-purple" style={{ animationDelay: '.13s' }}>
+      <div className="agt-card agt-stat agt-tint-purple sg-clickable" style={{ animationDelay: '.13s' }}
+        {...clickProps(() => showRuns('all'), 'See all assistant runs')}>
         <span className="agt-chipicon agt-t-purple">{I.bolt}</span>
         <div><div className="agt-stat-num">{cToday}</div><div className="agt-stat-label">Runs Today</div></div>
       </div>
-      <div className="agt-card agt-stat agt-tint-purple" style={{ animationDelay: '.21s' }}>
+      <div className="agt-card agt-stat agt-tint-purple sg-clickable" style={{ animationDelay: '.21s' }}
+        {...clickProps(() => showRuns('all'), 'See all assistant runs')}>
         <span className="agt-chipicon agt-t-purple">{I.layers}</span>
         <div><div className="agt-stat-num">{cTotal}</div><div className="agt-stat-label">Total Runs</div></div>
       </div>
-      <div className="agt-card agt-stat agt-tint-orange" style={{ animationDelay: '.29s' }}>
+      <div className="agt-card agt-stat agt-tint-orange sg-clickable" style={{ animationDelay: '.29s' }}
+        {...clickProps(() => showRuns('waiting'), 'See runs pending approval')}>
         <span className="agt-chipicon agt-t-orange">{I.clock}</span>
         <div><div className="agt-stat-num">{counts.waiting ? cPending : '—'}</div>
           <div className="agt-stat-label">Pending Approval</div></div>
       </div>
     </div>
 
-    <section className="agt-card agt-runs-card" style={{ animationDelay: '.37s' }}>
+    <section className="agt-card agt-runs-card" id="agt-runs" style={{ animationDelay: '.37s' }}>
       <div className="agt-runs-head">
         <span className="agt-chipicon agt-t-purple" style={{ width: 48, height: 48 }}>{I.layers}</span>
         <h3>Assistant Runs</h3>
@@ -233,7 +252,7 @@ export default function AgentActivity() {
           + Run Full Check</button>
       </div>
 
-      {picker && <div className="agt-picker">
+      {picker && <div className="agt-picker" id="agt-picker" onClick={stop} onKeyDown={stop}>
         <h4>Run a full check</h4>
         <p>Pick a person and the assistant will read their evidence, pause for your approval,
           then score readiness and draft a training plan.</p>
@@ -254,7 +273,10 @@ export default function AgentActivity() {
           <p className="agt-warn">🔑 No AI key is configured on the server yet, so a run right now will be
             recorded honestly as “AI key not set up” instead of inventing skills.</p>}
         {suggested && (suggested.pending_reviews || 0) > 0 &&
-          <p className="agt-note" style={{ marginTop: 10 }}>Suggested: <b>{suggested.full_name}</b> has{' '}
+          <p className="agt-note" style={{ marginTop: 10 }}>Suggested:{' '}
+            <b className="sg-clickable agt-person-link"
+              {...innerClick(() => go('People', { empId: suggested.id, section: 'review' }),
+                `Open ${suggested.full_name} — skills waiting for review`)}>{suggested.full_name}</b> has{' '}
             {suggested.pending_reviews} skill(s) waiting for your review.</p>}
       </div>}
 
@@ -270,19 +292,22 @@ export default function AgentActivity() {
         <button onClick={runsQ.reload}>Try again</button></div>}
       {runsQ.loading && !runs.length
         ? <div className="agt-loading"><span className="agt-spin dark" style={{ marginRight: 8 }} />Loading agent activity…</div>
-        : !runs.length ? <div className="agt-empty">
+        : !runs.length ? <div className="agt-empty sg-clickable"
+            {...clickProps(() => { setPicker(true); scrollFlash('agt-picker', 80); }, 'Run a full check')}>
             <div className="agt-empty-art"><EmptyArt /></div>
             <h4>No assistant runs yet</h4>
             <p>Open a person’s profile and choose “Run full check”.</p>
-            <button className="agt-btn agt-btn-outline" onClick={() => setPicker(true)}>
+            <button className="agt-btn agt-btn-outline" onKeyDown={stop}
+              onClick={e => { stop(e); setPicker(true); }}>
               {I.play}Run Full Check</button>
           </div>
-        : !shown.length ? <div className="agt-empty">
-            <h4>Nothing in this view</h4><p>No runs match this filter yet.</p></div>
+        : !shown.length ? <div className="agt-empty sg-clickable"
+            {...clickProps(() => setFilter('all'), 'Show all assistant runs')}>
+            <h4>Nothing in this view</h4><p>No runs match this filter yet — tap to show all runs.</p></div>
         : <ul className="agt-runs">
             {shown.map((r: Any, i: number) => {
               const id = r.workflow_id || String(r.id);
-              return <RunCard key={id} r={r} i={i} emp={empById[r.employee_id]}
+              return <RunCard key={id} r={r} i={i} emp={empById[r.employee_id]} go={go}
                 open={open === id} toggle={() => setOpen(open === id ? '' : id)}
                 reload={() => { runsQ.reload(); empsQ.reload(); }} />;
             })}
@@ -291,16 +316,33 @@ export default function AgentActivity() {
   </div>;
 }
 
-function RunCard({ r, i, emp, open, toggle, reload }: Any) {
+function RunCard({ r, i, emp, open, toggle, reload, go }: Any) {
+  go = go || (() => {});
   const st = runState(r.status);
   const steps: Any[] = r.steps || [];
   const doneCount = steps.filter(s => stepState(s.status).cls === 'done').length;
   const name = emp?.full_name || (r.employee_id ? `Person #${r.employee_id}` : 'Assistant run');
+  const toPerson = (section?: string) => r.employee_id
+    ? go('People', { empId: r.employee_id, ...(section ? { section } : {}) })
+    : go('People', { people: 'pending' });
+  const stepDest = (step: Any): [() => void, string] => {
+    const k = `${step.agent || ''} ${step.label || ''}`.toLowerCase();
+    if (/gap|score|readiness|alignment/.test(k))
+      return [() => go('Skill Gaps', r.employee_id ? { empId: r.employee_id } : {}),
+        `Go to Skill Gaps — ${name}’s readiness`];
+    if (/learn|training|plan|strategy/.test(k))
+      return [() => go('Training Plans', r.employee_id
+          ? { planEmpId: r.employee_id, empId: r.employee_id } : {}),
+        `Go to Training Plans — ${name}’s plan`];
+    return [() => toPerson('review'), `Open ${name} — extracted skills and evidence review`];
+  };
   return <li className={`agt-run ${st.key}`} style={{ animationDelay: `${Math.min(i, 8) * 0.06}s` }}>
-    <button className="agt-run-head" onClick={toggle} aria-expanded={open}>
+    <div className="agt-run-head sg-clickable" aria-expanded={open}
+      {...clickProps(toggle, `${open ? 'Collapse' : 'Expand'} run for ${name}`)}>
       <span className="agt-ava" style={{ background: AVA[(r.employee_id || i) % AVA.length] }}>{initials(name)}</span>
       <span className="agt-run-who">
-        <b>{name}</b>
+        <b className="sg-clickable agt-person-link"
+          {...innerClick(() => toPerson(), `Open ${name} on the People page`)}>{name}</b>
         <small>{[emp?.designation, emp?.department].filter(Boolean).join(' · ') || 'Full skill check'}
           {' · '}started {ago(r.created_at)} · {fmtDate(r.created_at)}</small>
       </span>
@@ -311,14 +353,18 @@ function RunCard({ r, i, emp, open, toggle, reload }: Any) {
       <span className={`agt-chip ${st.cls}`}>
         {st.key === 'running' ? <i className="agt-livedot" /> : `${st.dot} `}{st.label}</span>
       <span className={`agt-chev ${open ? 'open' : ''}`} aria-hidden>⌄</span>
-    </button>
+    </div>
     <div className={`agt-run-body ${open ? 'open' : ''}`}>
       <div className="agt-run-inner"><div className="agt-run-pad">
-        {r.engine && <p className="agt-engine">Engine: <code>{r.engine}</code></p>}
+        {r.engine && <p className="agt-engine sg-clickable"
+          {...clickProps(() => go('Integrations'), 'Go to Integrations — engine and tool setup')}>
+          Engine: <code>{r.engine}</code></p>}
         {steps.length ? <ol className="agt-trace">
           {steps.map((s, j) => {
             const ss = stepState(s.status);
-            return <li key={j} className={ss.cls} style={{ animationDelay: `${j * 0.07}s` }}>
+            const [destFn, destLabel] = stepDest(s);
+            return <li key={j} className={`${ss.cls} sg-clickable`} style={{ animationDelay: `${j * 0.07}s` }}
+              {...clickProps(destFn, destLabel)}>
               <span className="agt-trace-icon">{STEP_ICON[s.agent] || STEP_ICON.manual_review}<em>{ss.mark}</em></span>
               <span className="agt-trace-main">
                 <b>{s.label || s.agent}</b>
@@ -329,10 +375,14 @@ function RunCard({ r, i, emp, open, toggle, reload }: Any) {
                 {ss.label}</span>
             </li>;
           })}
-        </ol> : <p className="agt-note">No step detail was recorded for this run.</p>}
-        {st.key === 'waiting' && <ReviewGate r={r} emp={emp} reload={reload} />}
+        </ol> : <p className="agt-note sg-clickable"
+          {...clickProps(() => toPerson(), `Open ${name} on the People page`)}>
+          No step detail was recorded for this run.</p>}
+        {st.key === 'waiting' && <ReviewGate r={r} emp={emp} reload={reload} go={go} />}
         {st.key === 'attention' && /manual/i.test(String(r.status)) &&
-          <p className="agt-note">Too little evidence was found to score confidently. Open{' '}
+          <p className="agt-note sg-clickable"
+            {...clickProps(() => toPerson(), `Open ${name}’s profile to add evidence`)}>
+            Too little evidence was found to score confidently. Open{' '}
             {name.split(' ')[0]}’s profile on the People page to add a resume or documents,
             then run the check again.</p>}
       </div></div>
@@ -341,7 +391,8 @@ function RunCard({ r, i, emp, open, toggle, reload }: Any) {
 }
 
 /* Human approval gate: approve extracted skills, then resume the workflow */
-function ReviewGate({ r, emp, reload }: Any) {
+function ReviewGate({ r, emp, reload, go }: Any) {
+  go = go || (() => {});
   const skillsQ = useFetch(
     () => emp ? get(`/employees/${emp.id}/skills`).catch(() => []) : Promise.resolve([]), [emp?.id]);
   const pending = asList(skillsQ.data).filter((s: Any) => s.verification_status === 'pending_review');
@@ -359,7 +410,10 @@ function ReviewGate({ r, emp, reload }: Any) {
     } catch (e) { errToast(e); } finally { setBusy(false); }
   };
   return <div className="agt-gate">
-    <div className="agt-gate-head">
+    <div className="agt-gate-head sg-clickable"
+      {...clickProps(() => emp ? go('People', { empId: emp.id, section: 'review' })
+          : go('People', { people: 'pending' }),
+        emp ? `Open ${emp.full_name} — evidence review` : 'Go to People — skills waiting for review')}>
       <span className="agt-gate-icon">{I.shield}</span>
       <div><h4>⏸ Paused for your approval</h4>
         <p>The assistant found these skills in {emp ? `${emp.full_name.split(' ')[0]}’s` : 'the'} evidence.
@@ -375,7 +429,14 @@ function ReviewGate({ r, emp, reload }: Any) {
               <input type="checkbox" checked={isChecked(s)}
                 onChange={e => setChecked({ ...checked, [s.id]: e.target.checked })} />
               <span className="agt-gate-skill-main">
-                <b>{s.skill_name}</b>{s.category && <em>{s.category}</em>}
+                <b className="sg-clickable agt-person-link" role="link" tabIndex={0}
+                  aria-label={`See ${s.skill_name} in the Skills Library`}
+                  title={`See ${s.skill_name} in the Skills Library`}
+                  onClick={e => { e.preventDefault(); stop(e);
+                    go('Skills Library', { skill: s.skill_name, q: s.skill_name }); }}
+                  onKeyDown={e => { stop(e); if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault(); go('Skills Library', { skill: s.skill_name, q: s.skill_name }); } }}>
+                  {s.skill_name}</b>{s.category && <em>{s.category}</em>}
                 <small>Claimed level: {lvl(s.claimed_level)}
                   {s.confidence != null ? ` · confidence ${Math.round(s.confidence * (s.confidence <= 1 ? 100 : 1))}%` : ''}
                   {s.source ? ` · found in ${s.source}` : ''}</small>

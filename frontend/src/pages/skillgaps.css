@@ -75,3 +75,13 @@
 @media(max-width:980px){.gap-art{display:none}.gap-hero{min-height:0}.gap-sp{margin-left:0}}
 @media(max-width:560px){.gap-grid4{grid-template-columns:1fr}.gap-card{padding:17px}.gap-toggle button{padding:8px 14px}}
 @media(prefers-reduced-motion:reduce){.gap *{animation:none!important;transition:none!important}}
+/* Interconnected cards: table cells / legend chips */
+.gap-table th.sg-clickable,.gap-table td.sg-clickable{border-radius:13px}
+.gap-table th.sg-clickable:hover,.gap-table td.sg-clickable:hover{transform:none}
+.gap-table th.sg-clickable::after,.gap-table td.sg-clickable::after{top:2px;right:5px;font-size:11px}
+.gap-colhead.sg-clickable:hover{color:#6d28d9;background:#f5f1ff}
+.gap-skillcell.sg-clickable:hover{color:#6d28d9;background:#f5f1ff}
+.gap-legend button{display:inline-flex;align-items:center;gap:7px;background:none;border:0;padding:4px 6px;border-radius:9px;
+  font:inherit;color:inherit;cursor:pointer;transition:.18s}
+.gap-legend button:hover{color:#6d28d9;background:#f5f1ff;transform:translateY(-1px)}
+.gap-legend button:focus-visible{outline:3px solid rgba(124,58,237,.55);outline-offset:1px}
