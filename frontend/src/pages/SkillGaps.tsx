@@ -99,6 +99,7 @@ export default function SkillGaps({ go, params }: Any) {
   const [mode, setMode] = useState<'department' | 'role'>('department');
   const [roleHeat, setRoleHeat] = useState<Any[] | null>(null);
   const [roleBusy, setRoleBusy] = useState(false);
+  const [roleFailed, setRoleFailed] = useState(0);
 
   const deptHeat: Any[] = data?.heatmap || [];
   const deptCells = deptHeat.map(h => ({ ...h, group: h.department }));
@@ -131,8 +132,9 @@ export default function SkillGaps({ go, params }: Any) {
     try {
       const emps = asList(await get('/employees'));
       const agg = new Map<string, Any>();
+      let failed = 0;
       await Promise.all(emps.map(async (e: Any) => {
-        const g = await get(`/employees/${e.id}/gap-analysis`).catch(() => null);
+        const g = await get(`/employees/${e.id}/gap-analysis`).catch(() => { failed++; return null; });
         const roleName = e.job_role_name || g?.role_name;
         if (!roleName) return;
         (g?.items || []).forEach((it: Any) => {
@@ -142,6 +144,7 @@ export default function SkillGaps({ go, params }: Any) {
           agg.set(key, cur);
         });
       }));
+      setRoleFailed(failed);
       setRoleHeat([...agg.values()].map(h => ({ ...h, pct: h.total ? Math.round((h.met / h.total) * 100) : 0 })));
     } catch (e) { errToast(e); setMode('department'); }
     finally { setRoleBusy(false); }
@@ -184,7 +187,7 @@ export default function SkillGaps({ go, params }: Any) {
       dest: () => go('People', { people: 'ready' }), destLabel: 'Go to People who are ready for their role' },
     { icon: I.target, chip: 'red', tint: 'red', label: 'Key Skill Gaps',
       num: <>{cGaps}</>, sub: 'skills where fewer than half meet the level',
-      dest: () => go('People', { people: 'training' }), destLabel: 'Go to People who need training' },
+      dest: () => go('People', { people: 'needs_training' }), destLabel: 'Go to People who need training' },
     { icon: I.layers, chip: 'blue', tint: 'blue', label: 'Departments Impacted',
       num: <>{cDepts}</>, sub: 'with at least one skill gap',
       dest: () => scrollFlash('gap-heatmap', 60), destLabel: 'See impacted departments in the heatmap below' },
@@ -215,6 +218,8 @@ export default function SkillGaps({ go, params }: Any) {
             </span>
             <button className="gap-btn" onClick={e => { stop(e); exportCsv(); }} disabled={!heat.length}>{I.download} Export</button>
           </span></div>
+        {mode === 'role' && roleFailed > 0 && <p className="gap-empty" role="alert" style={{ padding: '10px 0' }}>
+          ⚠️ {roleFailed} {roleFailed === 1 ? 'person' : 'people'} could not be checked, so role totals may be incomplete.</p>}
         {roleBusy ? <div className="gap-loading" role="status"><span className="gap-spin">◌</span>Grouping by role…</div>
         : skills.length ? <div className="gap-tablewrap"><table className="gap-table">
           <thead><tr><th>Skill</th>
@@ -223,7 +228,7 @@ export default function SkillGaps({ go, params }: Any) {
                 ? () => go('Role Requirements', { role: g })
                 : () => go('People', { dept: g }),
                 mode === 'role' ? `Go to Role Requirements for ${g}` : `Go to People in ${g}`)}>
-              <span><span style={{ color: COL_FG[i % COL_FG.length], display: 'flex' }}>{colIcon(g, mode)}</span>{g}</span></th>)}</tr></thead>
+              <span><span style={{ color: COL_FG[i % COL_FG.length], display: 'flex' }}>{colIcon(g, mode)}</span>{g || 'No department'}</span></th>)}</tr></thead>
           <tbody>{skills.map((s, ri) => <tr key={s} id={`gap-row-${slug(s)}`}>
             <td className="gap-skillcell sg-clickable" style={{ animationDelay: `${ri * 0.05}s` }}
               {...cp(() => go('Skills Library', { skill: s }), `Go to ${s} in the Skills Library`)}>
@@ -247,9 +252,9 @@ export default function SkillGaps({ go, params }: Any) {
         <div className="gap-legend" id="gap-legend">
           <button type="button" onClick={() => go('People', { people: 'ready' })} title="Go to People who are ready">
             <i className="gap-dot" style={{ background: 'var(--tint-green-bg)' }} /> 80% or more meet the requirement</button>
-          <button type="button" onClick={() => go('People', { people: 'training' })} title="Go to People who need training">
+          <button type="button" onClick={() => go('People', { people: 'small_gaps' })} title="Go to People with small gaps">
             <i className="gap-dot" style={{ background: 'var(--tint-amber-bg)' }} /> Some meet it — training will help</button>
-          <button type="button" onClick={() => go('People', { people: 'pending' })} title="Go to People awaiting confirmation">
+          <button type="button" onClick={() => go('People', { people: 'needs_training' })} title="Go to People who need training">
             <i className="gap-dot" style={{ background: 'var(--tint-rose-bg)' }} /> Nobody confirmed at the required level yet</button>
           <button type="button" onClick={() => go('Skills Library')} title="Go to the Skills Library">
             <i className="gap-dot" style={{ background: 'var(--tint-grey-bg)' }} /> — not applicable here</button>

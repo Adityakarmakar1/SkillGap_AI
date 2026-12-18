@@ -19,7 +19,7 @@ Honesty rules:
   labelled engine="mock-llm (test fixture)".
 
 LLM providers (OpenAI-compatible chat completions over httpx), in order:
-  GROQ_API_KEY   -> https://api.groq.com/openai/v1, llama-3.3-70b-versatile
+  GROQ_API_KEY   -> https://api.groq.com/openai/v1, openai/gpt-oss-120b
   OPENAI_API_KEY -> https://api.openai.com/v1,      gpt-4o-mini
   GEMINI_API_KEY -> https://generativelanguage.googleapis.com/v1beta/openai,
                     gemini-2.0-flash
@@ -50,7 +50,7 @@ MOCK_ENGINE = "mock-llm (test fixture)"
 NO_LLM_ENGINE = "none (no LLM configured)"
 
 _PROVIDERS = {
-    "groq": ("GROQ_API_KEY", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
+    "groq": ("GROQ_API_KEY", "https://api.groq.com/openai/v1", "openai/gpt-oss-120b"),
     "openai": ("OPENAI_API_KEY", "https://api.openai.com/v1", "gpt-4o-mini"),
     "gemini": (
         "GEMINI_API_KEY",
@@ -343,8 +343,10 @@ def score_gaps(
     (a claim is not a measurement, and missing evidence means "unknown",
     never "the person lacks this skill").
     """
-    vmap = {str(k).lower(): _level_of(v) for k, v in (verified or {}).items()}
-    cmap = {str(k).lower(): _level_of(v) for k, v in (claimed or {}).items()}
+    def _clamp(v):
+        return max(1, min(5, v)) if v is not None else None
+    vmap = {str(k).lower(): _clamp(_level_of(v)) for k, v in (verified or {}).items()}
+    cmap = {str(k).lower(): _clamp(_level_of(v)) for k, v in (claimed or {}).items()}
     items: list[dict] = []
     total_w = 0.0
     earned = 0.0
@@ -352,10 +354,15 @@ def score_gaps(
         skill = _skill_name(req)
         if not skill:
             continue
-        required_level = int(
+        required_level = max(1, min(5, int(
             req.get("required_level") or req.get("required") or req.get("level") or 3
-        )
-        weight = float(req.get("weight") or 1)
+        )))
+        try:
+            weight = float(req.get("weight") or 1)
+        except (TypeError, ValueError):
+            weight = 1.0
+        if weight <= 0:
+            weight = 1.0
         mandatory = bool(req.get("mandatory"))
         v = vmap.get(skill.lower())
         c = cmap.get(skill.lower())
@@ -458,25 +465,42 @@ def generate_learning_items(gap_items: list[dict], catalog: list[dict]) -> list[
                 ),
                 None,
             )
+            # The DB catalog (learning_resources) is skill-scoped with no
+            # phase: use it as the resource for every phase instead of
+            # ignoring it and persisting blank resource/duration fields.
+            resource = match or next(
+                (c for c in catalog if _skill_name(c).lower() == skill.lower()),
+                None,
+            )
             if match and match.get("title"):
                 title = str(match["title"]).replace("{skill}", skill).replace("{s}", skill)
             else:
                 title = _PHASE_TITLES[phase].format(s=skill)
+            objective = (
+                f"Move {skill} toward required level {required_level} "
+                f"({str(g.get('state', '')).replace('_', ' ')})"
+            )
             items.append(
                 {
                     "skill_name": skill,
                     "skill": skill,
                     "phase": phase,
                     "title": title,
-                    "objective": (
-                        f"Move {skill} toward required level {required_level} "
-                        f"({str(g.get('state', '')).replace('_', ' ')})"
-                    ),
+                    "objective": objective,
+                    "resource_title": (resource or {}).get("title") or title,
+                    "estimated_duration": (resource or {}).get("duration")
+                        or f"{_PHASE_WEEKS[i]} week(s)",
+                    "difficulty": (resource or {}).get("difficulty") or "Intermediate",
+                    "assignment": f"Work on {skill}: {objective}",
+                    "completion_criteria": f"Complete the {phase.lower()} step for {skill}.",
+                    "assessment_criteria": "Manager/assessment review of the evidence.",
                     "estimated_weeks": _PHASE_WEEKS[i],
-                    "resource_type": (match or {}).get("resource_type") or "internal",
-                    "url": (match or {}).get("url"),
+                    "resource_type": (resource or {}).get("resource_type") or "internal",
+                    "url": (resource or {}).get("url"),
                     "state": g.get("state"),
-                    "status": "pending",
+                    # Must match the plan-item status vocabulary the API/UI
+                    # use (not_started|in_progress|completed).
+                    "status": "not_started",
                     "done": False,
                 }
             )

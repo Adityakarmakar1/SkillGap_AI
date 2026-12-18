@@ -24,7 +24,7 @@ def test_extraction_evidence_and_negation():
     out=S.extract_local("Advanced Python developer. No RAG experience yet. Basic SQL queries.")
     by={s["skill_name"]:s for s in out}
     assert by["Python"]["claimed_level"]>=3 and by["Python"]["evidence"]
-    assert by["RAG"]["claimed_level"]==1  # negated mention, not proficiency
+    assert "RAG" not in by  # negated mention is not evidence, no claimed skill
 
 def test_api_rbac_tenant_and_mvp_loop(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path}/t.db")

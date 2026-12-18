@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { get, post, put, toast, errToast, type Any } from '../api';
+import { get, post, put, patch, del, toast, errToast, type Any } from '../api';
 import { Btn, Input, Select, Field, Modal, Loading, ErrorBox, Badge, useFetch, asList, LEVELS, Textarea, clickProps, stop, scrollFlash } from '../ui';
 import { PlanList } from './People';
 import './manage.css';
@@ -41,6 +41,12 @@ const cp = (fn: () => void, label: string) => { const p = clickProps(fn, label);
   return { ...p, onKeyDown: (e: Any) => { if (e.target === e.currentTarget) p.onKeyDown(e); } }; };
 const slug = (v: Any) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const initials = (n: string) => (n || '?').split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+function useEscape(close: () => void, active = true) {
+  useEffect(() => { if (!active) return;
+    const h = (e: Any) => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', h); return () => document.removeEventListener('keydown', h);
+  }, [close, active]);
+}
 
 function useCountUp(target: number, ms = 1100) {
   const [v, setV] = useState(0);
@@ -200,8 +206,8 @@ const levelBars = (d: string) => {
 
 export function Training({ user, go, params }: Any) {
   const emps = useFetch(() => get('/employees'));
-  const res = useFetch(() => get('/learning-resources').catch(() => []));
-  const own = user.role === 'employee' ? String(user.employee_id ?? user.id) : '';
+  const res = useFetch(() => get('/learning-resources'));
+  const own = user.role === 'employee' && user.employee_id != null ? String(user.employee_id) : '';
   const [draft, setDraft] = useState(own); const [sel, setSel] = useState(own);
   const [showRes, setShowRes] = useState(false); const [filter, setFilter] = useState('all');
   const plans = useFetch(() => sel ? get(`/employees/${sel}/learning-plans`) : Promise.resolve([]), [sel]);
@@ -238,7 +244,8 @@ export function Training({ user, go, params }: Any) {
           <button className="trn-btn" disabled={!draft} onClick={e => { stop(e); setSel(draft); scrollFlash('trn-plan', 120); }}>View Plan {I.arrow}</button></>}
       </div>
       {sel
-        ? <div className="trn-plandisplay">{plans.loading ? <Loading />
+        ? <div className="trn-plandisplay">{plans.error ? <ErrorBox error={plans.error} retry={plans.reload} />
+            : plans.loading ? <Loading />
             : <PlanList plans={asList(plans.data)} canEdit={user.role !== 'employee'} reload={plans.reload} go={go} empId={sel ? Number(sel) : undefined} />}</div>
         : <div className="sg-clickable" {...cp(() => go('People', { people: 'all' }), 'Go to People to choose a person')}>
             <EmptyBox p="trn" title="No person chosen yet" hint="Choose a person, then generate a plan from their confirmed gaps." /></div>}
@@ -247,43 +254,61 @@ export function Training({ user, go, params }: Any) {
       <span className="trn-resicon">{I.book}</span>
       <div><h2>Learning Resources</h2><p>A curated library of courses and resources to close skill gaps across your team.</p></div>
       <span className="trn-sp" />
-      <button className="trn-btn" onClick={() => setShowRes(true)}>{I.plus} Add Resource</button>
+      {user.role !== 'employee' && <button className="trn-btn" onClick={() => setShowRes(true)}>{I.plus} Add Resource</button>}
     </div>
     <div className="trn-pills" role="tablist" aria-label="Filter resources">
       {RES_FILTERS.map(f => <button key={f.key} role="tab" aria-selected={filter === f.key}
         className={`trn-pill${filter === f.key ? ' on' : ''}`} onClick={() => setFilter(f.key)}>{f.icon}{f.label}</button>)}
     </div>
+    <ErrorBox error={res.error} retry={res.reload} />
+    {emps.error && user.role !== 'employee' && <ErrorBox error={`Could not load people: ${emps.error}`} retry={emps.reload} />}
     {res.loading ? <Loading /> : resources.length
       ? <ul className="trn-resgrid" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
           {resources.map((r: Any, i: number) => <li key={r.id} id={`trn-res-${slug(r.skill_name || r.title)}`}
             className="trn-rescard sg-clickable" style={{ animationDelay: `${Math.min(i, 10) * 0.06}s` }}
-            {...cp(() => go('Skills Library', { skill: r.skill_name || r.title }),
-              `Go to ${r.skill_name || r.title} in the Skills Library`)}>
+            {...cp(() => user.role === 'employee'
+                ? toast('The Skills Library is for HR and managers — this resource is part of your training')
+                : go('Skills Library', { skill: r.skill_name || r.title }),
+              user.role === 'employee' ? `${r.title} resource` : `Go to ${r.skill_name || r.title} in the Skills Library`)}>
             <SkillBadge p="trn" name={r.skill_name || r.title} />
             <div style={{ minWidth: 0 }}>
-              <p className="trn-restitle">{r.url
+              <p className="trn-restitle">{/^https?:\/\//i.test(r.url || '')
                 ? <a href={r.url} target="_blank" rel="noreferrer" onClick={stop}>{r.title}</a> : r.title}</p>
               <p className="trn-resmeta">{r.skill_name && <b>{r.skill_name}</b>}
                 {[typeLabel(r.type), r.duration, r.difficulty].filter(Boolean).map((m: string) => <span key={m}> · {m}</span>)}</p>
             </div>{levelBars(r.difficulty)}</li>)}
         </ul>
-      : <section className="trn-card sg-clickable" {...cp(() => setShowRes(true), 'Add a learning resource')}><EmptyBox p="trn"
+      : <section className={`trn-card${user.role !== 'employee' ? ' sg-clickable' : ''}`}
+          {...(user.role !== 'employee' ? cp(() => setShowRes(true), 'Add a learning resource') : {})}><EmptyBox p="trn"
           title={asList(res.data).length ? 'Nothing in this category yet' : 'No resources yet'}
           hint="Add courses, videos or reading that plans can recommend." /></section>}
     {showRes && <SimpleForm title="Add a learning resource" close={() => setShowRes(false)}
-      fields={[['title', 'Title *'], ['skill_name', 'Skill it teaches *'], ['type', 'Type (course, video, book…)'], ['duration', 'Duration (e.g. 4 hours)'], ['difficulty', 'Difficulty'], ['url', 'Link (optional)']]}
+      initial={{ type: 'internal_module', difficulty: 'Intermediate' }}
+      fields={[['title', 'Title *'], ['skill_name', 'Skill it teaches *'],
+        ['type', 'Type', 'select', [['internal_module', 'Internal module'], ['course', 'Course'], ['certification', 'Certification'], ['video', 'Video'], ['book', 'Book / reading'], ['other', 'Other resource']]],
+        ['duration', 'Duration (e.g. 4 hours)'],
+        ['difficulty', 'Difficulty', 'select', [['Beginner', 'Beginner'], ['Intermediate', 'Intermediate'], ['Advanced', 'Advanced']]],
+        ['url', 'Link (optional)', 'url']]}
       submit={async (f: Any) => { await post('/learning-resources', f); toast('Resource added'); res.reload(); }} />}
   </div>;
 }
 
 export function SimpleForm({ title, fields, submit, close, initial = {} }: Any) {
+  useEscape(close);
   const [f, setF] = useState<Any>(initial); const [busy, setBusy] = useState(false);
   return <Modal title={title} onClose={close}><form className="mgf-form" onSubmit={async e => {
-    e.preventDefault(); setBusy(true); try { await submit(f); close(); } catch (err) { errToast(err); } finally { setBusy(false); } }}>
-    {fields.map(([k, label, type]: Any) => <Field key={k} label={label}>
+    e.preventDefault();
+    const missing = fields.filter(([k, label]: Any) => label.includes('*') && !String(f[k] ?? '').trim());
+    if (missing.length) { toast(`Please fill in: ${missing.map(([, l]: Any) => l.replace(' *', '')).join(', ')}`, 'err'); return; }
+    const clean: Any = { ...f };
+    Object.keys(clean).forEach(k => { if (typeof clean[k] === 'string') clean[k] = clean[k].trim(); });
+    setBusy(true); try { await submit(clean); close(); } catch (err) { errToast(err); } finally { setBusy(false); } }}>
+    {fields.map(([k, label, type, options]: Any) => <Field key={k} label={label}>
       {type === 'textarea' ? <Textarea rows={3} value={f[k] || ''} onChange={(e: Any) => setF({ ...f, [k]: e.target.value })} />
       : type === 'level' ? <Select value={f[k] ?? 3} onChange={(e: Any) => setF({ ...f, [k]: Number(e.target.value) })}>
           {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{LEVELS[n]}</option>)}</Select>
+      : type === 'select' ? <Select value={f[k] ?? options?.[0]?.[0] ?? ''} onChange={(e: Any) => setF({ ...f, [k]: e.target.value })}>
+          {(options || []).map(([v, l]: Any) => <option key={v} value={v}>{l}</option>)}</Select>
       : <Input required={label.includes('*')} type={type || 'text'} value={f[k] || ''} onChange={(e: Any) => setF({ ...f, [k]: e.target.value })} />}</Field>)}
     <div className="mgf-actions"><Btn variant="secondary" onClick={close}>Cancel</Btn>
       <Btn type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</Btn></div></form></Modal>;
@@ -292,11 +317,12 @@ export function SimpleForm({ title, fields, submit, close, initial = {} }: Any) 
 /* Assessments */
 export function Assessments({ user, go, params }: Any) {
   const list = useFetch(() => get('/assessments'));
-  const emps = useFetch(() => get('/employees').catch(() => []));
+  const emps = useFetch(() => get('/employees'));
   const [create, setCreate] = useState(false); const [assign, setAssign] = useState<Any>(null);
   const [attempt, setAttempt] = useState<Any>(null); const [answers, setAnswers] = useState<Any>({});
   const [result, setResult] = useState<Any>(null); const [menu, setMenu] = useState<Any>(null);
   const [refresh, setRefresh] = useState(0); const [attemptFilter, setAttemptFilter] = useState('all');
+  const [assigning, setAssigning] = useState<Any>(null); const [submitting, setSubmitting] = useState(false);
   /* No org-wide attempts endpoint exists; attempts are listable per employee
      (GET /employees/{id}/assessments, status: assigned | scored | needs_human_review). */
   const attempts = useFetch(async () => {
@@ -326,6 +352,15 @@ export function Assessments({ user, go, params }: Any) {
       else if (params.section) scrollFlash('asm-' + params.section, 500); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
+  useEscape(() => { setMenu(null); setAssign(null); if (!submitting) setAttempt(null); }, !!(menu || assign || attempt));
+  const doAssign = async (e: Any) => {
+    if (assigning) return; setAssigning(e.id);
+    try {
+      const r = await post(`/assessments/${assign.id}/assign`, { employee_id: e.id });
+      toast(`Assigned to ${e.full_name}`); setAssign(null); setRefresh(x => x + 1);
+      if (r.attempt_id) startAttempt(r.attempt_id);
+    } catch (err) { errToast(err); } finally { setAssigning(null); }
+  };
   const startAttempt = async (attemptId: number) => {
     try { setAttempt(await get(`/assessment-attempts/${attemptId}`)); setAnswers({}); setResult(null); } catch (e) { errToast(e); }
   };
@@ -358,16 +393,18 @@ export function Assessments({ user, go, params }: Any) {
         ? <ul className="asm-rows" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
             {asList(list.data).map((a: Any, i: number) => <li key={a.id} id={`asm-row-${slug(a.skill_name || a.title)}`}
               className="asm-row sg-clickable" style={{ animationDelay: `${Math.min(i, 10) * 0.06}s` }}
-              {...cp(a.skill_name ? () => go('Skills Library', { skill: a.skill_name })
+              {...cp(a.skill_name && user.role !== 'employee' ? () => go('Skills Library', { skill: a.skill_name })
                   : () => user.role !== 'employee' && setAssign(a),
-                a.skill_name ? `Go to ${a.skill_name} in the Skills Library` : `Assign ${a.title}`)}>
+                a.skill_name && user.role !== 'employee' ? `Go to ${a.skill_name} in the Skills Library`
+                  : user.role === 'employee' ? `${a.title} assessment` : `Assign ${a.title}`)}>
               <SkillBadge p="asm" name={a.skill_name || a.title} />
               <div style={{ minWidth: 0 }}>
                 <p className="asm-rowtitle">{a.title}</p>
                 <div className="asm-rowmeta">
-                  {a.skill_name && <button type="button" className="asm-chip asm-chip-skill asm-chipbtn"
+                  {a.skill_name && user.role !== 'employee' && <button type="button" className="asm-chip asm-chip-skill asm-chipbtn"
                     onClick={e => { stop(e); go('Skills Library', { skill: a.skill_name }); }}
                     title={`Go to ${a.skill_name} in the Skills Library`}>{a.skill_name}</button>}
+                  {a.skill_name && user.role === 'employee' && <span className="asm-chip asm-chip-skill">{a.skill_name}</span>}
                   <span className="asm-chip">{LEVELS[a.level] || a.level}</span>
                   <span className="asm-qcount">{I.list}{a.question_count} questions</span>
                 </div></div>
@@ -398,7 +435,8 @@ export function Assessments({ user, go, params }: Any) {
               onClick={() => setAttemptFilter(k)}>{label}</button>)}
         </span>
       </div>
-      {attempts.loading ? <Loading /> : shownAttempts.length
+      {emps.error ? <ErrorBox error={`Could not load people, so attempts cannot be listed: ${emps.error}`} retry={emps.reload} />
+      : attempts.loading ? <Loading /> : shownAttempts.length
         ? <ul className="asm-rows" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
             {shownAttempts.map((a: Any, i: number) => <li key={a.attempt_id ?? i}
               className="asm-row sg-clickable" style={{ animationDelay: `${Math.min(i, 10) * 0.06}s` }}
@@ -425,26 +463,37 @@ export function Assessments({ user, go, params }: Any) {
       <p className="text-sm text-slate-600 mb-3">Choose who should take it. You can also open it straight away to try it yourself.</p>
       <div className="space-y-2 max-h-72 overflow-auto">{asList(emps.data).map((e: Any) =>
         <div key={e.id} className="asm-assignrow sg-clickable"
-          {...cp(async () => { try {
-            const r = await post(`/assessments/${assign.id}/assign`, { employee_id: e.id });
-            toast(`Assigned to ${e.full_name}`); setAssign(null); setRefresh(x => x + 1); if (r.attempt_id) startAttempt(r.attempt_id);
-          } catch (err) { errToast(err); } }, `Assign to ${e.full_name}`)}>
+          {...cp(() => doAssign(e), `Assign to ${e.full_name}`)}>
           <span className="asm-ava">{initials(e.full_name)}</span>
           <span style={{ fontWeight: 600, color: 'var(--sg-text)', fontSize: 14 }}>{e.full_name}</span>
           <span className="asm-sp" />
-          <Btn onClick={async (ev: Any) => { stop(ev); try {
-            const r = await post(`/assessments/${assign.id}/assign`, { employee_id: e.id });
-            toast(`Assigned to ${e.full_name}`); setAssign(null); setRefresh(x => x + 1); if (r.attempt_id) startAttempt(r.attempt_id);
-          } catch (err) { errToast(err); } }}>Assign</Btn></div>)}</div></Modal>}
+          <Btn disabled={!!assigning} onClick={(ev: Any) => { stop(ev); doAssign(e); }}>
+            {assigning === e.id ? 'Assigning…' : 'Assign'}</Btn></div>)}
+      {!asList(emps.data).length && <p className="text-sm text-slate-600">No people to assign to yet — add someone on the People page first.</p>}
+      </div></Modal>}
     {attempt && <Modal title={attempt.title || 'Assessment'} wide onClose={() => setAttempt(null)}>
-      {result ? <div className="asm-result">
+      {!result && attempt.status && attempt.status !== 'assigned' ? <div className="asm-result">
+        <span className="asm-resulticon">{attempt.score == null || attempt.score >= 70 ? I.check : I.book}</span>
+        <p className="asm-resultscore">{attempt.score == null ? 'Submitted' : `${Math.round(attempt.score)}%`}</p>
+        <p className="text-sm text-slate-600 mt-1">{attempt.feedback || ''}</p>
+        {attempt.status === 'needs_human_review' && <p className="mt-2"><Badge tone="amber">Some answers need a human to review them</Badge></p>}
+        <p className="text-sm text-slate-600 mt-2">This attempt has already been submitted, so it cannot be answered again. Assign it again for a fresh attempt.</p>
+        <Btn className="mt-4" onClick={() => setAttempt(null)}>Done</Btn></div>
+      : result ? <div className="asm-result">
         <span className="asm-resulticon">{result.score == null || result.score >= 70 ? I.check : I.book}</span>
         <p className="asm-resultscore">{result.score == null ? 'Submitted' : `${Math.round(result.score)}%`}</p>
         <p className="text-sm text-slate-600 mt-1">{result.feedback || ''}</p>
         {result.needs_human_review && <p className="mt-2"><Badge tone="amber">Some answers need a human to review them</Badge></p>}
         <Btn className="mt-4" onClick={() => setAttempt(null)}>Done</Btn></div>
       : <form className="space-y-5" onSubmit={async e => { e.preventDefault();
-          try { setResult(await post(`/assessment-attempts/${attempt.id}/submit`, { answers })); setRefresh(x => x + 1); } catch (err) { errToast(err); } }}>
+          const qs = attempt.questions || [];
+          const unanswered = qs.filter((q: Any) => answers[q.id] === undefined || answers[q.id] === '' ||
+            (typeof answers[q.id] === 'string' && !answers[q.id].trim()));
+          if (unanswered.length) { toast(`Please answer all questions — ${unanswered.length} still blank`, 'err'); return; }
+          if (!qs.length) { toast('This assessment has no questions to submit', 'err'); return; }
+          setSubmitting(true);
+          try { setResult(await post(`/assessment-attempts/${attempt.id}/submit`, { answers })); setRefresh(x => x + 1); }
+          catch (err) { errToast(err); } finally { setSubmitting(false); } }}>
         {(attempt.questions || []).map((q: Any, i: number) => <fieldset key={q.id}>
           <legend className="font-medium text-sm">{i + 1}. {q.prompt} <Badge>{q.type === 'mcq' ? 'Choose one' : 'Scenario'}</Badge></legend>
           {q.type === 'mcq' && q.options?.length ? <div className="mt-2 space-y-1.5">
@@ -453,20 +502,33 @@ export function Assessments({ user, go, params }: Any) {
           : <Textarea rows={4} className="mt-2" placeholder="Write your answer…" value={answers[q.id] || ''}
               onChange={(e: Any) => setAnswers({ ...answers, [q.id]: e.target.value })} />}
         </fieldset>)}
-        <div className="asm-actions"><Btn type="submit">Submit answers</Btn></div></form>}
+        <div className="asm-actions"><Btn type="submit" disabled={submitting}>{submitting ? 'Submitting…' : 'Submit answers'}</Btn></div></form>}
     </Modal>}
     {create && <CreateAssessment close={() => setCreate(false)} done={() => { setCreate(false); list.reload(); }} />}
   </div>;
 }
 
 function CreateAssessment({ close, done }: Any) {
+  useEscape(close);
+  const [busy, setBusy] = useState(false);
   const [f, setF] = useState<Any>({ title: '', skill_name: '', level: 3 });
   const [qs, setQs] = useState<Any[]>([{ type: 'mcq', prompt: '', options: ['', '', '', ''], correct_index: 0, rubric: '' }]);
   const setQ = (i: number, patch: Any) => setQs(qs.map((q, j) => j === i ? { ...q, ...patch } : q));
   return <Modal title="Create an assessment" wide onClose={close}>
     <form className="space-y-4" onSubmit={async e => { e.preventDefault();
-      try { await post('/assessments', { ...f, level: Number(f.level), questions: qs }); toast('Assessment created'); done(); }
-      catch (err) { errToast(err); } }}>
+      if (!f.title.trim() || !f.skill_name.trim()) { toast('Title and skill are required', 'err'); return; }
+      for (let i = 0; i < qs.length; i++) {
+        const q = qs[i];
+        if (!q.prompt.trim()) { toast(`Question ${i + 1} needs a prompt`, 'err'); return; }
+        if (q.type === 'mcq' && q.options.some((o: string) => !o.trim())) {
+          toast(`Question ${i + 1}: fill in all four options (the ticked one is the correct answer)`, 'err'); return; }
+      }
+      setBusy(true);
+      try { await post('/assessments', { title: f.title.trim(), skill_name: f.skill_name.trim(), level: Number(f.level),
+          questions: qs.map(q => ({ ...q, prompt: q.prompt.trim(),
+            options: q.type === 'mcq' ? q.options.map((o: string) => o.trim()) : [] })) });
+        toast('Assessment created'); done(); }
+      catch (err) { errToast(err); } finally { setBusy(false); } }}>
       <div className="grid sm:grid-cols-3 gap-3">
         <Field label="Title *"><Input required value={f.title} onChange={(e: Any) => setF({ ...f, title: e.target.value })} placeholder="e.g. SQL basics check" /></Field>
         <Field label="Skill *"><Input required value={f.skill_name} onChange={(e: Any) => setF({ ...f, skill_name: e.target.value })} /></Field>
@@ -487,7 +549,8 @@ function CreateAssessment({ close, done }: Any) {
             onChange={(e: Any) => setQ(i, { rubric: e.target.value })} />}
       </div>)}
       <Btn variant="secondary" onClick={() => setQs([...qs, { type: 'mcq', prompt: '', options: ['', '', '', ''], correct_index: 0, rubric: '' }])}>+ Add question</Btn>
-      <div className="asm-actions"><Btn variant="secondary" onClick={close}>Cancel</Btn><Btn type="submit">Create assessment</Btn></div>
+      <div className="asm-actions"><Btn variant="secondary" onClick={close}>Cancel</Btn>
+        <Btn type="submit" disabled={busy}>{busy ? 'Creating…' : 'Create assessment'}</Btn></div>
     </form></Modal>;
 }
 
@@ -501,25 +564,32 @@ const catIcon = (cat: string) => {
   if (s.includes('devops') || s.includes('cloud') || s.includes('infra')) return I.layers;
   return I.code;
 };
-export function SkillsLibrary({ go, params }: Any) {
+export function SkillsLibrary({ user, go, params }: Any) {
+  const canEditSkills = ['super_admin','org_admin','hr_manager'].includes(user?.role);
   const skills = useFetch(() => get('/skills'));
   const cats = useFetch(() => get('/skill-categories').catch(() => []));
   const [q, setQ] = useState(''); const [add, setAdd] = useState(false); const [addCat, setAddCat] = useState(false);
   const [closed, setClosed] = useState<Any>({}); const [menu, setMenu] = useState<Any>(null); const [detail, setDetail] = useState<Any>(null);
+  const [editSkill, setEditSkill] = useState<Any>(null);
+  useEscape(() => { setMenu(null); setDetail(null); }, !!(menu || detail));
   /* Mapped Roles: roles that actually have skills mapped (competencies), via /job-roles + per-role competencies. */
   const mapped = useFetch(async () => {
     const roles = asList(await get('/job-roles').catch(() => []));
     if (!roles.length) return 0;
     const comps = await Promise.all(roles.map((r: Any) =>
       (r.competency_count != null ? Promise.resolve(r.competency_count)
-        : get(`/job-roles/${r.id}/competencies`).then((c: Any) => asList(c).length).catch(() => 0))));
+        : get(`/job-roles/${r.id}/competencies`).then((c: Any) => asList(c).length))));
     return comps.filter((n: number) => n > 0).length;
   });
   const all = asList(skills.data);
-  const rows = all.filter((s: Any) => !q || `${s.name} ${s.category}`.toLowerCase().includes(q.toLowerCase()));
-  const grouped: Any = {}; rows.forEach((s: Any) => { (grouped[s.category || 'Other'] ||= []).push(s); });
+  const rows = all.filter((s: Any) => !q ||
+    `${s.name} ${s.category || ''} ${s.description || ''} ${(Array.isArray(s.aliases) ? s.aliases : [s.aliases]).filter(Boolean).join(' ')}`
+      .toLowerCase().includes(q.toLowerCase()));
   const catNames = new Set([...all.map((s: Any) => s.category || 'Other'),
     ...asList(cats.data).map((c: Any) => typeof c === 'string' ? c : c.name).filter(Boolean)]);
+  const grouped: Any = {};
+  if (!q) catNames.forEach(c => { grouped[c] = []; }); // empty categories still show, so the count matches the sections
+  rows.forEach((s: Any) => { (grouped[s.category || 'Other'] ||= []).push(s); });
   const withAliases = all.filter((s: Any) => (Array.isArray(s.aliases) ? s.aliases.length : s.aliases)).length;
   const standardized = all.length ? Math.round(100 * withAliases / all.length) : 0;
   const firstCat = Object.keys(grouped)[0];
@@ -560,8 +630,8 @@ export function SkillsLibrary({ go, params }: Any) {
         <input className="lib-search" placeholder="Search skills…" aria-label="Search skills"
           value={q} onChange={e => setQ(e.target.value)} /></div>
       <span className="lib-sp" />
-      <button className="lib-btn2" onClick={() => setAddCat(true)}>{I.tag} Category</button>
-      <button className="lib-btn" onClick={() => setAdd(true)}>{I.plus} Add Skill</button>
+      {canEditSkills && <><button className="lib-btn2" onClick={() => setAddCat(true)}>{I.tag} Category</button>
+      <button className="lib-btn" onClick={() => setAdd(true)}>{I.plus} Add Skill</button></>}
     </div>
     <ErrorBox error={skills.error} retry={skills.reload} />
     {skills.loading ? <Loading /> : rows.length
@@ -575,6 +645,8 @@ export function SkillsLibrary({ go, params }: Any) {
               <span className="lib-catcount">{items.length} Skill{items.length === 1 ? '' : 's'}</span>
               <span className="lib-chev">{I.chev}</span></button>
             <div className="lib-catbody"><div className="lib-catinner">
+              {!items.length && <p className="lib-skilldesc" style={{ padding: '4px 2px 10px' }}>
+                No skills in this category yet — use Add Skill and choose this category.</p>}
               <ul className="lib-skillgrid" style={{ listStyle: 'none', margin: 0 }}>
                 {items.map((s: Any, i: number) => <li key={s.id} id={`lib-skill-${slug(s.name)}`}
                   className="lib-skill sg-clickable" style={{ animationDelay: `${Math.min(i, 9) * 0.05}s` }}
@@ -594,6 +666,8 @@ export function SkillsLibrary({ go, params }: Any) {
                       onClick={e => { stop(e); setMenu(menu === s.id ? null : s.id); }}>{I.kebab}</button>
                     {menu === s.id && <span className="lib-menu">
                       <button onClick={e => { stop(e); setMenu(null); setDetail(s); }}>View details</button>
+                      {canEditSkills && <button onClick={e => { stop(e); setMenu(null); setEditSkill(s); }}>Edit skill</button>}
+                      {canEditSkills && <button onClick={async e => { stop(e); setMenu(null); if (!window.confirm(`Delete skill “${s.name}”? Skills in use by roles or people cannot be deleted.`)) return; try { await del(`/skills/${s.id}`); toast(`Skill “${s.name}” deleted`); skills.reload(); cats.reload(); } catch (err) { errToast(err); } }}>Delete skill</button>}
                       <button onClick={e => { stop(e); setMenu(null); go('Role Requirements', { skill: s.name }); }}>Roles using this skill</button>
                       <button onClick={e => { stop(e); setMenu(null); setQ(s.name); }}>Search this skill</button>
                     </span>}</span>
@@ -601,9 +675,11 @@ export function SkillsLibrary({ go, params }: Any) {
               </ul>
             </div></div>
           </section>; })
-      : <section className="lib-card sg-clickable" {...cp(() => setAdd(true), 'Add a skill')}>
-          <EmptyBox p="lib" title="No skills found"
-          hint="Add the skills that matter for your roles." /></section>}
+      : <section className="lib-card sg-clickable" {...cp(q ? () => setQ('') : () => setAdd(true),
+            q ? 'Clear the search and see all skills' : 'Add a skill')}>
+          <EmptyBox p="lib" title={q ? `No skills match “${q}”` : 'No skills found'}
+          hint={q ? 'It may not be in the library yet. Tap to clear the search, or use Add Skill above.'
+            : 'Add the skills that matter for your roles.'} /></section>}
     {detail && <Modal title={detail.name} onClose={() => setDetail(null)}>
       <div style={{ display: 'flex', gap: 14, alignItems: 'center', marginBottom: 8 }}>
         <SkillBadge p="lib" name={detail.name} />
@@ -616,11 +692,28 @@ export function SkillsLibrary({ go, params }: Any) {
       <div className="mgf-actions">
         <Btn variant="secondary" onClick={() => { const n = detail.name; setDetail(null); go('Role Requirements', { skill: n }); }}>
           Roles using this skill</Btn>
+        <Btn variant="secondary" onClick={() => { setEditSkill(detail); setDetail(null); }}>Edit skill</Btn>
         <Btn onClick={() => setDetail(null)}>Done</Btn></div>
     </Modal>}
     {add && <SimpleForm title="Add a skill" close={() => setAdd(false)}
-      fields={[['name', 'Skill name *'], ['category', 'Category'], ['description', 'What it means (plain words)', 'textarea']]}
-      submit={async (f: Any) => { await post('/skills', { ...f, aliases: [] }); toast('Skill added'); skills.reload(); }} />}
+      fields={[['name', 'Skill name *'], ['category', 'Category'],
+        ['aliases', 'Also called (comma-separated, helps spot it on resumes)'],
+        ['description', 'What it means (plain words)', 'textarea']]}
+      submit={async (f: Any) => { await post('/skills', { name: f.name, category: f.category || 'General',
+          description: f.description || '',
+          aliases: (f.aliases || '').split(',').map((a: string) => a.trim()).filter(Boolean) });
+        toast('Skill added'); skills.reload(); cats.reload(); }} />}
+    {editSkill && <SimpleForm title={`Edit ${editSkill.name}`} close={() => setEditSkill(null)}
+      initial={{ name: editSkill.name, category: editSkill.category || '',
+        aliases: (Array.isArray(editSkill.aliases) ? editSkill.aliases : []).join(', '),
+        description: editSkill.description || '' }}
+      fields={[['name', 'Skill name *'], ['category', 'Category'],
+        ['aliases', 'Also called (comma-separated)'],
+        ['description', 'What it means (plain words)', 'textarea']]}
+      submit={async (f: Any) => { await patch(`/skills/${editSkill.id}`, { name: f.name,
+          category: f.category || 'General', description: f.description || '',
+          aliases: (f.aliases || '').split(',').map((a: string) => a.trim()).filter(Boolean) });
+        toast('Skill updated'); skills.reload(); cats.reload(); }} />}
     {addCat && <SimpleForm title="Add a category" close={() => setAddCat(false)} fields={[['name', 'Category name *']]}
       submit={async (f: Any) => { await post('/skill-categories', f); toast('Category added'); cats.reload(); }} />}
   </div>;
@@ -636,7 +729,8 @@ const tplIcon = (name: string) => {
   if (s.includes('analyst') || s.includes('data')) return I.chart;
   return I.brief;
 };
-export function Roles({ go, params }: Any) {
+export function Roles({ user, go, params }: Any) {
+  const canEditRoles = ['super_admin','org_admin','hr_manager'].includes(user?.role);
   const roles = useFetch(() => get('/job-roles'));
   const templates = useFetch(() => get('/role-templates').catch(() => []));
   const skills = useFetch(() => get('/skills').catch(() => []));
@@ -644,12 +738,14 @@ export function Roles({ go, params }: Any) {
   const [add, setAdd] = useState(false); const [edit, setEdit] = useState<Any>(null);
   const [versions, setVersions] = useState<Any>(null); const [q, setQ] = useState('');
   const [refresh, setRefresh] = useState(0); const [preview, setPreview] = useState<Any>(null);
+  const [busyKey, setBusyKey] = useState('');
+  useEscape(() => { setPreview(null); setVersions(null); }, !!(preview || versions));
   const roleRows = asList(roles.data);
   /* Must-Have Skills: mandatory competencies across all roles (per-role competencies endpoint). */
   const mustHave = useFetch(async () => {
     if (!roleRows.length) return 0;
     const all = await Promise.all(roleRows.map((r: Any) =>
-      get(`/job-roles/${r.id}/competencies`).catch(() => [])));
+      get(`/job-roles/${r.id}/competencies`)));
     return all.flatMap((c: Any) => asList(c)).filter((c: Any) => c.mandatory).length;
   }, [roles.data, refresh]);
   const totalMapped = roleRows.reduce((a: number, r: Any) => a + (r.competency_count ?? 0), 0);
@@ -657,10 +753,13 @@ export function Roles({ go, params }: Any) {
     .filter((id: Any) => id != null && roleRows.some((r: Any) => r.id === id))).size;
   const shown = roleRows.filter((r: Any) => !q || `${r.name} ${r.description || ''}`.toLowerCase().includes(q.toLowerCase()));
   const bump = () => { roles.reload(); setRefresh(x => x + 1); };
-  const useTemplate = async (t: Any) => { try {
-    await post(`/role-templates/${t.key}/apply`); toast(`“${t.name}” added to your roles`); bump();
-    setPreview(null); setQ(t.name); scrollFlash('rol-role-' + slug(t.name), 900);
-  } catch (e) { errToast(e); } };
+  const useTemplate = async (t: Any) => {
+    if (busyKey) return; setBusyKey('tpl:' + t.key);
+    try {
+      const r = await post(`/role-templates/${t.key}/apply`);
+      toast(r?.note === 'already exists' ? `“${t.name}” is already in your roles` : `“${t.name}” added to your roles`);
+      bump(); setPreview(null); setQ(t.name); scrollFlash('rol-role-' + slug(t.name), 900);
+    } catch (e) { errToast(e); } finally { setBusyKey(''); } };
   /* Deep links: role searches + flashes that role; skill/section land on Your Roles / templates. */
   useEffect(() => {
     if (!params || roles.loading) return;
@@ -680,7 +779,7 @@ export function Roles({ go, params }: Any) {
         label="Total Skills Mapped" sub="across all roles" delay={0.07}
         onClick={() => go('Skills Library', { section: 'list' })} destLabel="Go to the Skills Library" />
       <Stat p="rol" tint={2} icon={I.check} value={mustHave.loading ? null : (mustHave.data ?? 0)}
-        label="Must-Have Skills" sub="marked must-have in roles" delay={0.14}
+        label="Must-Have Skills" sub={mustHave.error ? 'could not load' : 'marked must-have in roles'} delay={0.14}
         onClick={() => { setQ(''); scrollFlash('rol-yours', 80); }} destLabel="See roles with must-have skills below" />
       <Stat p="rol" tint={3} icon={I.chart} value={emps.loading || roles.loading ? null : inUse}
         label="In Use" sub="roles assigned to people" delay={0.21}
@@ -703,7 +802,8 @@ export function Roles({ go, params }: Any) {
                 <p className="rol-tpldesc">{t.description}</p>
                 <p className="rol-tplcount">{I.layers}{t.competencies?.length || 0} skills included</p>
               </div>
-              <button className="rol-pillbtn" onClick={e => { stop(e); useTemplate(t); }}>Use This Role {I.arrow}</button>
+              <button className="rol-pillbtn" disabled={!!busyKey} onClick={e => { stop(e); useTemplate(t); }}>
+                {busyKey === 'tpl:' + t.key ? 'Adding…' : <>Use This Role {I.arrow}</>}</button>
             </li>)}
           </ul>
         : <div className="sg-clickable" {...cp(() => setAdd(true), 'Create a role')}>
@@ -717,7 +817,7 @@ export function Roles({ go, params }: Any) {
         <div className="rol-searchwrap">{I.search}
           <input className="rol-search" placeholder="Search roles…" aria-label="Search roles"
             value={q} onChange={e => setQ(e.target.value)} /></div>
-        <button className="rol-btn" onClick={() => setAdd(true)}>{I.plus} Create Role</button>
+        {canEditRoles && <button className="rol-btn" onClick={() => setAdd(true)}>{I.plus} Create Role</button>}
       </div>
       <ErrorBox error={roles.error} retry={roles.reload} />
       {roles.loading ? <Loading /> : shown.length
@@ -732,9 +832,11 @@ export function Roles({ go, params }: Any) {
               </div>
               <div className="rol-rowactions">
                 <button className="rol-pillbtn" onClick={e => { stop(e); setEdit(r); }}>Edit requirements</button>
-                <button className="rol-btn2" onClick={async e => { stop(e); try {
-                  await post(`/job-roles/${r.id}/clone`); toast('Role copied'); bump();
-                } catch (err) { errToast(err); } }}>Copy</button>
+                <button className="rol-btn2" disabled={!!busyKey} onClick={async e => { stop(e);
+                  if (busyKey) return; setBusyKey('clone:' + r.id);
+                  try { await post(`/job-roles/${r.id}/clone`); toast('Role copied'); bump(); }
+                  catch (err) { errToast(err); } finally { setBusyKey(''); } }}>
+                  {busyKey === 'clone:' + r.id ? 'Copying…' : 'Copy'}</button>
                 <button className="rol-ghostbtn" onClick={async e => { stop(e); try {
                   setVersions({ role: r, rows: asList(await get(`/job-roles/${r.id}/versions`)) });
                 } catch (err) { errToast(err); } }}>History</button>
@@ -775,12 +877,14 @@ export function Roles({ go, params }: Any) {
       </ul>
       <div className="rol-actions">
         <Btn variant="secondary" onClick={() => setPreview(null)}>Close</Btn>
-        <Btn onClick={() => useTemplate(preview)}>Use This Role</Btn></div>
+        <Btn disabled={!!busyKey} onClick={() => useTemplate(preview)}>{busyKey ? 'Adding…' : 'Use This Role'}</Btn></div>
     </Modal>}
   </div>;
 }
 
 function EditCompetencies({ role, skills, close, done, go }: Any) {
+  useEscape(close);
+  const [busy, setBusy] = useState(false);
   const cur = useFetch(() => get(`/job-roles/${role.id}/competencies`));
   const [rows, setRows] = useState<Any[] | null>(null);
   const data = rows ?? asList(cur.data).map((c: Any) => ({ skill_id: c.skill_id, skill_name: c.skill_name, required_level: c.required_level ?? 3, weight: c.weight ?? 1, mandatory: !!c.mandatory, min_level: c.min_level ?? 1 }));
@@ -791,7 +895,8 @@ function EditCompetencies({ role, skills, close, done, go }: Any) {
       {data.map((r, i) => <div key={i} className="rol-erow">
         <Field label="Skill"><Select value={r.skill_id || ''} onChange={(e: Any) => { const s = skills.find((x: Any) => x.id === Number(e.target.value));
           set(i, { skill_id: Number(e.target.value), skill_name: s?.name }); }}>
-          <option value="">Choose…</option>{skills.map((s: Any) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>
+          <option value="">{r.skill_name ? `${r.skill_name} (not in library yet)` : 'Choose…'}</option>
+          {skills.map((s: Any) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>
         <Field label="Level needed"><Select value={r.required_level} onChange={(e: Any) => set(i, { required_level: Number(e.target.value) })}>
           {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{LEVELS[n]}</option>)}</Select></Field>
         <Field label="Minimum acceptable"><Select value={r.min_level} onChange={(e: Any) => set(i, { min_level: Number(e.target.value) })}>
@@ -804,7 +909,19 @@ function EditCompetencies({ role, skills, close, done, go }: Any) {
           <Btn variant="ghost" onClick={() => setRows(data.filter((_, j) => j !== i))}>Remove</Btn></span></div>)}
       <Btn variant="secondary" onClick={() => setRows([...data, { skill_id: '', required_level: 3, weight: 1, mandatory: false, min_level: 1 }])}>+ Add required skill</Btn>
       <div className="rol-actions"><Btn variant="secondary" onClick={close}>Cancel</Btn>
-        <Btn onClick={async () => { try { await put(`/job-roles/${role.id}/competencies`, { competencies: data.filter(r => r.skill_id) });
-          toast('Role requirements saved'); done(); } catch (e) { errToast(e); } }}>Save requirements</Btn></div>
+        <Btn disabled={busy} onClick={async () => {
+          const rows = data.filter(r => r.skill_id || r.skill_name);
+          if (rows.length !== data.length) { toast('Choose a skill for every row, or remove the blank row', 'err'); return; }
+          const names = rows.map(r => String(r.skill_name).toLowerCase());
+          if (new Set(names).size !== names.length) { toast('Each skill can only be listed once for a role', 'err'); return; }
+          for (const r of rows) {
+            if (!(r.weight >= 1 && r.weight <= 5)) { toast(`Importance for ${r.skill_name} must be 1–5`, 'err'); return; }
+            if (r.min_level > r.required_level) { toast(`Minimum acceptable for ${r.skill_name} cannot be above the level needed`, 'err'); return; }
+          }
+          setBusy(true);
+          try { await put(`/job-roles/${role.id}/competencies`, { competencies: rows });
+            toast('Role requirements saved'); done(); }
+          catch (e) { errToast(e); } finally { setBusy(false); } }}>
+          {busy ? 'Saving…' : 'Save requirements'}</Btn></div>
     </div>}</Modal>;
 }

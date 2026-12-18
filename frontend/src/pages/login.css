@@ -126,3 +126,11 @@
 .sg-mockwrap.sg-clickable{cursor:pointer}
 .sg-mockwrap.sg-clickable::after,.sg-badge.sg-clickable::after{display:none}
 .sg-badge.sg-clickable{cursor:pointer}
+
+/* --- auth bug-hunt fixes --- */
+.sg-note-err{background:#fef2f2;color:#b91c1c}
+.sg-link:disabled,.sg-social button:disabled,.sg-demo-panel button:disabled{opacity:.55;cursor:wait}
+@media(max-width:860px){
+  .sg-shell{padding-top:64px} /* room for the theme toggle above the card */
+  .sg-theme-toggle-login{top:14px;right:16px}
+}

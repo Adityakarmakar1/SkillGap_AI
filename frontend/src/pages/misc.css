@@ -238,3 +238,5 @@
 .set-audit li.sg-clickable{border-radius:10px;padding-left:6px;padding-right:22px}
 .how-traffic-row.sg-clickable{border-radius:10px;padding-left:6px;padding-right:20px}
 .int-log li.sg-clickable{padding-right:22px}
+
+.rep-card h3,.int-tool-main small,.how-head p,.set-member b{overflow-wrap:anywhere}

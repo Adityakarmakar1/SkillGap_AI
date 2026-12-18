@@ -85,3 +85,5 @@
   font:inherit;color:inherit;cursor:pointer;transition:.18s}
 .gap-legend button:hover{color:#6d28d9;background:#f5f1ff;transform:translateY(-1px)}
 .gap-legend button:focus-visible{outline:3px solid rgba(124,58,237,.55);outline-offset:1px}
+
+.gap-skillcell{white-space:normal;overflow-wrap:anywhere;min-width:130px}

@@ -79,29 +79,49 @@ function MockDashboard({ focusSignIn, openDemo }: Any) {
   </div>;
 }
 
+const store = {
+  get(k: string) { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
+  set(k: string, v: string) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch { /* ignore */ } },
+};
+
 export default function Auth({ onAuth }: { onAuth: (r: Any) => void }) {
-  const [mode, setMode] = useState<'login' | 'register' | 'forgot' | 'reset'>('login');
-  const [f, setF] = useState<Any>({ email: localStorage.getItem('sg-remember-email') || '', password: '', name: '', org_name: '', token: '', new_password: '' });
-  const [busy, setBusy] = useState(false); const [note, setNote] = useState('');
-  const [showPw, setShowPw] = useState(false); const [remember, setRemember] = useState(!!localStorage.getItem('sg-remember-email'));
+  const [mode, setModeState] = useState<'login' | 'register' | 'forgot' | 'reset'>('login');
+  const [f, setF] = useState<Any>({ email: store.get('sg-remember-email'), password: '', name: '', org_name: '', token: '', new_password: '' });
+  const [busy, setBusy] = useState(false); const [note, setNote] = useState(''); const [err, setErr] = useState('');
+  const [showPw, setShowPw] = useState(false); const [remember, setRemember] = useState(true);
   const [demoOpen, setDemoOpen] = useState(false);
-  const set = (k: string) => (e: Any) => setF({ ...f, [k]: e.target.value });
+  const set = (k: string) => (e: Any) => setF((x: Any) => ({ ...x, [k]: e.target.value }));
+  /* Switching forms clears the previous form's message and re-hides passwords. */
+  const setMode = (m: typeof mode) => { setModeState(m); setNote(''); setErr(''); setShowPw(false); };
   const submit = async (e: Any) => {
-    e.preventDefault(); setBusy(true); setNote('');
+    e.preventDefault();
+    if (busy) return; // Enter-mashing / double-click must not double-submit
+    setBusy(true); setNote(''); setErr('');
+    const email = String(f.email || '').trim();
     try {
       if (mode === 'login') {
-        if (remember) localStorage.setItem('sg-remember-email', f.email); else localStorage.removeItem('sg-remember-email');
-        onAuth(await post('/auth/login', { email: f.email, password: f.password }));
-      } else if (mode === 'register') onAuth(await post('/auth/register', { email: f.email, password: f.password, name: f.name, org_name: f.org_name }));
-      else if (mode === 'forgot') {
-        const r = await post('/auth/forgot-password', { email: f.email });
-        setNote(r.message || 'If that email exists, reset instructions are on their way.');
-        if (r.dev_token) { setF({ ...f, token: r.dev_token }); setMode('reset'); toast('Demo reset code filled in for you'); }
+        /* Remember me controls the session itself (persistent vs this-tab-only
+           token in api.ts), not just the prefilled email. */
+        store.set('sg-session-only', remember ? '' : '1');
+        store.set('sg-remember-email', remember ? email : '');
+        onAuth(await post('/auth/login', { email, password: f.password }));
+      } else if (mode === 'register') {
+        store.set('sg-session-only', '');
+        onAuth(await post('/auth/register', { email, password: f.password, name: String(f.name).trim(), org_name: String(f.org_name).trim() }));
+      } else if (mode === 'forgot') {
+        const r = await post('/auth/forgot-password', { email });
+        if (r.dev_token) {
+          setF((x: Any) => ({ ...x, token: r.dev_token })); setMode('reset');
+          toast('Demo reset code filled in for you');
+        } else setNote(r.message || 'If that email exists, reset instructions are on their way.');
       } else {
-        await post('/auth/reset-password', { token: f.token, new_password: f.new_password });
+        await post('/auth/reset-password', { token: String(f.token).trim(), new_password: f.new_password });
+        setF((x: Any) => ({ ...x, token: '', new_password: '', password: '' }));
         toast('Password changed — please sign in'); setMode('login');
       }
-    } catch (err) { errToast(err); } finally { setBusy(false); }
+    } catch (e2: Any) {
+      setErr(e2?.message || 'Something went wrong — please try again'); errToast(e2);
+    } finally { setBusy(false); }
   };
   const heads: Any = {
     login: ['Welcome Back', 'Sign in to your SkillGap AI workspace'],
@@ -111,17 +131,17 @@ export default function Auth({ onAuth }: { onAuth: (r: Any) => void }) {
   };
   const social = (name: string) => toast(`${name} sign-in is not configured yet — please use your work email.`, 'err');
   const focusSignIn = () => {
-    if (mode === 'reset') setMode('login');
+    if (mode !== 'login') setMode('login');
     scrollFlash('sg-signin-card', 60);
     setTimeout(() => document.getElementById('sg-email-input')?.focus({ preventScroll: true }), 420);
   };
   const openDemo = () => { setMode('login'); setDemoOpen(true); scrollFlash('sg-demo', 60); };
-  const field = (label: string, icon: Any, input: Any) => <div>
-    <label className="sg-label">{label}</label>
+  const field = (label: string, icon: Any, input: Any, id?: string) => <div>
+    <label className="sg-label" htmlFor={id}>{label}</label>
     <div className="sg-inputwrap"><span className="ic">{icon}</span>{input}</div></div>;
   const pwField = (label: string, k: string, auto: string) => field(label, I.lock, <>
-    <input className="sg-input" required type={showPw ? 'text' : 'password'} value={f[k]} onChange={set(k)} autoComplete={auto} placeholder="••••••••••"/>
-    <button type="button" className="sg-eye" aria-label={showPw ? 'Hide password' : 'Show password'} onClick={() => setShowPw(!showPw)}>{showPw ? I.eyeOff : I.eye}</button></>);
+    <input className="sg-input" id={`sg-${k}-input`} required minLength={auto === 'new-password' ? 6 : undefined} type={showPw ? 'text' : 'password'} value={f[k]} onChange={set(k)} autoComplete={auto} placeholder="••••••••••"/>
+    <button type="button" className="sg-eye" aria-label={showPw ? 'Hide password' : 'Show password'} aria-pressed={showPw} onClick={() => setShowPw(!showPw)}>{showPw ? I.eyeOff : I.eye}</button></>, `sg-${k}-input`);
 
   return <div className="sg-login">
     <ThemeToggle className="sg-theme-toggle-login" />
@@ -150,36 +170,37 @@ export default function Auth({ onAuth }: { onAuth: (r: Any) => void }) {
           <h2>{heads[mode][0]}</h2><p className="lede">{heads[mode][1]}</p>
           <form className="sg-form" onSubmit={submit}>
             {mode === 'register' && <>
-              {field('Your Name', I.user, <input className="sg-input" required value={f.name} onChange={set('name')} autoComplete="name" placeholder="e.g. Priya Sharma"/>)}
-              {field('Organisation Name', I.building, <input className="sg-input" required value={f.org_name} onChange={set('org_name')} placeholder="e.g. Acme Ltd"/>)}
+              {field('Your Name', I.user, <input className="sg-input" id="sg-name-input" required value={f.name} onChange={set('name')} autoComplete="name" placeholder="e.g. Priya Sharma"/>, 'sg-name-input')}
+              {field('Organisation Name', I.building, <input className="sg-input" id="sg-org-input" required value={f.org_name} onChange={set('org_name')} autoComplete="organization" placeholder="e.g. Acme Ltd"/>, 'sg-org-input')}
             </>}
             {mode !== 'reset' && field('Work Email', I.mail,
-              <input className="sg-input" id="sg-email-input" required type="email" value={f.email} onChange={set('email')} autoComplete="email" placeholder="you@company.com"/>)}
+              <input className="sg-input" id="sg-email-input" required type="email" value={f.email} onChange={set('email')} autoComplete="email" placeholder="you@company.com"/>, 'sg-email-input')}
             {(mode === 'login' || mode === 'register') && pwField('Password', 'password', mode === 'login' ? 'current-password' : 'new-password')}
             {mode === 'reset' && <>
-              {field('Reset Code', I.key, <input className="sg-input" required value={f.token} onChange={set('token')} placeholder="Paste your reset code"/>)}
+              {field('Reset Code', I.key, <input className="sg-input" id="sg-token-input" required value={f.token} onChange={set('token')} autoComplete="one-time-code" placeholder="Paste your reset code"/>, 'sg-token-input')}
               {pwField('New Password', 'new_password', 'new-password')}
             </>}
             {mode === 'login' && <div className="sg-row">
               <label className="sg-remember"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)}/>Remember me</label>
-              <button type="button" className="sg-link" onClick={() => setMode('forgot')}>Forgot password?</button>
+              <button type="button" className="sg-link" disabled={busy} onClick={() => setMode('forgot')}>Forgot password?</button>
             </div>}
-            {note && <p className="sg-note">{note}</p>}
-            <button type="submit" className="sg-signin" disabled={busy}>
+            {note && <p className="sg-note" role="status">{note}</p>}
+            {err && <p className="sg-note sg-note-err" role="alert">{err}</p>}
+            <button type="submit" id="sg-submit" className="sg-signin" disabled={busy}>
               {busy ? 'Please wait…' : mode === 'login' ? 'Sign In' : mode === 'register' ? 'Create Organisation' : mode === 'forgot' ? 'Send Reset Instructions' : 'Set New Password'}
               {!busy && <span className="arr" aria-hidden>→</span>}
             </button>
             {mode === 'login' && <>
               <div className="sg-divider">Or continue with</div>
               <div className="sg-social">
-                <button type="button" onClick={() => social('Google')} title="Google sign-in is not configured yet">{I.google}Continue with Google</button>
-                <button type="button" onClick={() => social('Microsoft')} title="Microsoft sign-in is not configured yet">{I.ms}Continue with Microsoft</button>
+                <button type="button" disabled={busy} onClick={() => social('Google')} title="Google sign-in is not configured yet">{I.google}Continue with Google</button>
+                <button type="button" disabled={busy} onClick={() => social('Microsoft')} title="Microsoft sign-in is not configured yet">{I.ms}Continue with Microsoft</button>
               </div>
               <p className="sg-newhere">New here?{' '}
-                <button type="button" className="sg-link" onClick={() => setMode('register')}>Create an Organisation</button></p>
+                <button type="button" className="sg-link" disabled={busy} onClick={() => setMode('register')}>Create an Organisation</button></p>
             </>}
             {mode !== 'login' && <p className="sg-newhere">
-              <button type="button" className="sg-link" onClick={() => setMode('login')}>← Back to Sign In</button></p>}
+              <button type="button" className="sg-link" disabled={busy} onClick={() => setMode('login')}>← Back to Sign In</button></p>}
           </form>
         </div>
         <div className="sg-demo" id="sg-demo">
@@ -188,7 +209,13 @@ export default function Auth({ onAuth }: { onAuth: (r: Any) => void }) {
           {demoOpen && <div className="sg-demo-panel">
             <p>Password for all demo accounts: <code>Demo@123</code> — tap one to fill it in, then Sign In.</p>
             <ul>{DEMO.map(([email, label]) => <li key={email}>
-              <button type="button" onClick={() => { setF({ ...f, email, password: 'Demo@123' }); setMode('login'); }}>
+              <button type="button" disabled={busy} onClick={() => {
+                setF((x: Any) => ({ ...x, email, password: 'Demo@123' })); setMode('login');
+                /* The picker sits below the card (off-screen on mobile): take the
+                   user to the filled form so the tap visibly did something. */
+                scrollFlash('sg-signin-card', 60);
+                setTimeout(() => document.getElementById('sg-submit')?.focus({ preventScroll: true }), 420);
+              }}>
                 <b>{email}</b><small>{label}</small></button></li>)}</ul>
           </div>}
         </div>

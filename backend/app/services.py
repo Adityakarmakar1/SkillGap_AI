@@ -104,9 +104,12 @@ def extract_local(resume, taxonomy=None):
             for alias in aliases:
                 if re.search(r"\b" + re.escape(alias) + r"\b", low):
                     idx = low.find(alias)
-                    negated = any(n in low[max(0, idx - 30):idx] for n in NEG)
-                    if negated: level, conf = 1, 0.55
-                    elif any(w in low for w in WEAK): level, conf = 2, 0.7
+                    # A negated mention ("no RAG experience") is not evidence
+                    # of the skill — skip it (matches the agent extractor)
+                    # instead of creating a level-1 claimed skill for review.
+                    if any(n in low[max(0, idx - 30):idx] for n in NEG):
+                        break  # negated in this sentence; try next sentence
+                    if any(w in low for w in WEAK): level, conf = 2, 0.7
                     elif any(w in low for w in STRONG): level, conf = 4, 0.9
                     elif any(w in low for w in MID): level, conf = 3, 0.85
                     else: level, conf = 3, 0.75
@@ -129,10 +132,19 @@ def score_gaps(required, verified, claimed, employee_name="This employee", role_
     claimed-only (unverified) at/above required = half. Documented in UI/README.
     Returns (items, alignment_score)."""
     items, earned, total = [], 0.0, 0.0
+    def _lvl(v):
+        # Clamp legacy/out-of-range stored levels so a bad row can never
+        # crash scoring (LEVEL_NAMES KeyError) or inflate alignment.
+        try: return max(1, min(5, int(v))) if v is not None else None
+        except (TypeError, ValueError): return None
     for req in required:
-        name, req_level = req["skill_name"], int(req["required_level"])
-        weight = float(req.get("weight", 1)); total += weight
-        ver, clm = verified.get(name), claimed.get(name)
+        name = req["skill_name"]
+        req_level = _lvl(req.get("required_level")) or 3
+        try: weight = float(req.get("weight", 1))
+        except (TypeError, ValueError): weight = 1.0
+        if weight <= 0: weight = 1.0
+        total += weight
+        ver, clm = _lvl(verified.get(name)), _lvl(claimed.get(name))
         if ver is not None and ver >= req_level:
             state, gap, credit = "no_gap", 0, weight
             expl = f"{employee_name} meets the {name} requirement for {role_name} ({LEVEL_NAMES[req_level]})."
@@ -158,15 +170,18 @@ def score_gaps(required, verified, claimed, employee_name="This employee", role_
                       "verified_level": ver, "claimed_level": clm, "gap": gap,
                       "state": state, "weight": weight,
                       "mandatory": bool(req.get("mandatory")), "explanation": expl})
-    alignment = round(100.0 * earned / total, 1) if total else 100.0
+    # No requirements = not scored (0 + "unknown" upstream), never a
+    # free 100% "ready" for an employee with no role assigned.
+    alignment = round(100.0 * earned / total, 1) if total else 0.0
     return items, alignment
 
 
 def traffic_light(alignment, pending):
-    if pending and alignment < 40: return "unknown"
-    if alignment >= 85: return "ready"
-    if alignment >= 60: return "small_gaps"
-    if alignment >= 35: return "needs_training"
+    """Readiness bands shown in the UI (How It Works): ready >=80,
+    small gaps 55-79, needs training <55. A sub-55 score that is still
+    waiting on evidence review is "unknown", not a confirmed verdict."""
+    if alignment >= 80: return "ready"
+    if alignment >= 55: return "small_gaps"
     return "unknown" if pending else "needs_training"
 
 

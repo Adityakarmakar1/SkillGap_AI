@@ -90,3 +90,6 @@
 .ov-activity li.sg-clickable{border-radius:10px;padding-left:8px;padding-right:8px}
 .ov-activity li.sg-clickable:hover{box-shadow:none;background:#f5f1ff;transform:none}
 .ov-avatars .a.more{font:inherit;font-weight:800;cursor:pointer}
+
+.ov-barlabel{overflow-wrap:anywhere;text-align:center}
+.ov-gapchip{max-width:100%;overflow-wrap:anywhere}

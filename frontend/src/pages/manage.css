@@ -239,3 +239,6 @@
 .rol-histrow.sg-clickable{border-radius:10px;padding-left:8px;padding-right:8px}
 .rol-histrow.sg-clickable:hover{transform:none;background:#f5f1ff;box-shadow:none}
 .rol-histrow.sg-clickable::after{display:none}
+
+.lib-skillname,.lib-skilldesc,.rol-rowname,.rol-rowmeta,.asm-rowtitle,.trn-restitle{overflow-wrap:anywhere}
+.lib-menu,.asm-menu{z-index:30}

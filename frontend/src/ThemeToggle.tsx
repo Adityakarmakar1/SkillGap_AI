@@ -5,13 +5,21 @@ import { useEffect, useState } from 'react';
 export function currentTheme(): 'dark' | 'light' {
   return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
 }
-export function applyTheme(t: 'dark' | 'light') {
+function savedTheme(): 'dark' | 'light' | null {
+  try {
+    const t = localStorage.getItem('sg-theme');
+    return t === 'dark' || t === 'light' ? t : null;
+  } catch { return null; }
+}
+let animTimer: any = null;
+export function applyTheme(t: 'dark' | 'light', persist = true) {
   const root = document.documentElement;
   root.classList.add('sg-theme-anim');
   root.dataset.theme = t;
   root.style.colorScheme = t;
-  try { localStorage.setItem('sg-theme', t); } catch { /* private mode */ }
-  setTimeout(() => root.classList.remove('sg-theme-anim'), 350);
+  if (persist) { try { localStorage.setItem('sg-theme', t); } catch { /* private mode */ } }
+  clearTimeout(animTimer);
+  animTimer = setTimeout(() => root.classList.remove('sg-theme-anim'), 350);
   window.dispatchEvent(new CustomEvent('sg-theme-change', { detail: t }));
 }
 
@@ -21,13 +29,27 @@ export default function ThemeToggle({ className = '' }: { className?: string }) 
   useEffect(() => {
     const h = (e: any) => setTheme(e.detail);
     window.addEventListener('sg-theme-change', h);
-    return () => window.removeEventListener('sg-theme-change', h);
+    /* Follow the OS while the user has never made an explicit choice. */
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onOs = () => { if (!savedTheme()) applyTheme(mq.matches ? 'dark' : 'light', false); };
+    mq.addEventListener?.('change', onOs);
+    /* Keep open tabs in sync. */
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'sg-theme' && (e.newValue === 'dark' || e.newValue === 'light')
+        && e.newValue !== currentTheme()) applyTheme(e.newValue, false);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('sg-theme-change', h);
+      mq.removeEventListener?.('change', onOs);
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
   const next = theme === 'dark' ? 'light' : 'dark';
   return (
     <button type="button" className={`sg-theme-toggle ${className}`}
       role="switch" aria-checked={theme === 'dark'}
-      aria-label={`Switch to ${next} mode`} title={`Switch to ${next} mode`}
+      aria-label="Dark mode" title={`Switch to ${next} mode`}
       onClick={() => { applyTheme(next); setTheme(next); }}>
       <span className="knob" aria-hidden>
         <svg className="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">

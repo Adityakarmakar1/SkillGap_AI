@@ -241,7 +241,7 @@ export default function AgentActivity({ go, params }: Any) {
       <div className="agt-card agt-stat agt-tint-orange sg-clickable" style={{ animationDelay: '.29s' }}
         {...clickProps(() => showRuns('waiting'), 'See runs pending approval')}>
         <span className="agt-chipicon agt-t-orange">{I.clock}</span>
-        <div><div className="agt-stat-num">{counts.waiting ? cPending : '—'}</div>
+        <div><div className="agt-stat-num">{cPending}</div>
           <div className="agt-stat-label">Pending Approval</div></div>
       </div>
     </div>

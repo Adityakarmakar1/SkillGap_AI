@@ -153,9 +153,9 @@ function TrainingDonut({ emps }: Any) {
           strokeDasharray={C} strokeDashoffset={C * (1 - stats.done / stats.total)} />
       </svg><b>{donePct}%</b></div>
     <div className="rep-legend">
-      <div><i style={{ background: '#7c3aed' }} />Completed<b>{donePct}%</b></div>
-      <div><i style={{ background: '#a78bfa' }} />In Progress<b>{pct(stats.prog)}%</b></div>
-      <div><i style={{ background: 'var(--sg-track)' }} />Not Started<b>{pct(stats.not)}%</b></div>
+      <div><i style={{ background: '#7c3aed' }} />Completed ({stats.done})<b>{donePct}%</b></div>
+      <div><i style={{ background: '#a78bfa' }} />In Progress ({stats.prog})<b>{pct(stats.prog)}%</b></div>
+      <div><i style={{ background: 'var(--sg-track)' }} />Not Started ({stats.not})<b>{pct(stats.not)}%</b></div>
     </div></div>;
 }
 
@@ -196,6 +196,7 @@ export function Reports({ go, params }: Any) {
   go = go || noNav; params = params || {};
   const emps = useFetch(() => get('/employees').catch(() => []));
   const [empId, setEmpId] = useState(params.empId ? String(params.empId) : '');
+  useEffect(() => { if (params.empId) setEmpId(String(params.empId)); }, [params.empId]);
   useEffect(() => { if (params.section) scrollFlash(`rep-${params.section}`); }, [params.section]);
   const [busy, setBusy] = useState('');
   const dl = async (type: string, format: string) => {
@@ -311,7 +312,7 @@ const toolIcon = (name: string) =>
 export function Integrations({ go, params }: Any) {
   go = go || noNav; params = params || {};
   const list = useFetch(() => get('/integrations'));
-  const execs = useFetch(() => get('/integrations/executions').catch(() => []));
+  const execs = useFetch(() => get('/integrations/executions'));
   const [out, setOut] = useState<Any>({});
   const [busy, setBusy] = useState('');
   const [logTool, setLogTool] = useState(params.q || '');
@@ -323,7 +324,15 @@ export function Integrations({ go, params }: Any) {
     setBusy(key); setOut((o: Any) => ({ ...o, [key]: 'Working…' }));
     try {
       const r = await fn();
-      setOut((o: Any) => ({ ...o, [key]: JSON.stringify(r.result ?? r.detail ?? r, null, 2) }));
+      const body = r?.result ?? r;
+      const text = body?.ok === false
+        ? `⚠️ ${body.error || body.detail || 'The tool reported an error'}`
+        : body?.detail && !body?.tools_discovered
+          ? `${body.ok ? '✓ ' : ''}${body.detail}`
+          : body?.tools_discovered
+            ? `${body.ok ? '✓ ' : '⚠️ '}${body.detail || ''}${body.tools_discovered.length ? ` Tools found: ${body.tools_discovered.join(', ')}` : ''}`.trim()
+            : JSON.stringify(body, null, 2);
+      setOut((o: Any) => ({ ...o, [key]: text }));
       execs.reload();
     } catch (e: Any) { setOut((o: Any) => ({ ...o, [key]: `⚠️ ${e.message}` })); }
     finally { setBusy(''); }
@@ -389,7 +398,8 @@ export function Integrations({ go, params }: Any) {
         <h3>Recent Integration Activity{logTool ? ` · ${logTool}` : ''}</h3>
         {logTool && <button className="int-try" onKeyDown={stop}
           onClick={e => { stop(e); setLogTool(''); }}>Show all</button>}</div>
-      {asList(execs.data).filter((x: Any) => !logTool || x.tool === logTool).length ? <ul>
+      {execs.error ? <p className="int-empty" role="alert">⚠️ Could not load integration activity: {execs.error}</p>
+      : asList(execs.data).filter((x: Any) => !logTool || x.tool === logTool).length ? <ul>
         {asList(execs.data).filter((x: Any) => !logTool || x.tool === logTool).map((x: Any, i: number) =>
           <li key={i} className="sg-clickable"
             {...innerClick(() => go('Agent Activity', { section: 'runs' }),
@@ -491,15 +501,15 @@ export function HowItWorks({ go, params }: Any) {
               <i style={{ background: '#22c55e' }} />
               <span className="how-range how-r-green">≥ 80%</span><span>Ready — meets requirements</span></div>
             <div className="how-traffic-row sg-clickable"
-              {...innerClick(() => go('People', { people: 'training' }), 'See people with small gaps who need training')}>
+              {...innerClick(() => go('People', { people: 'small_gaps' }), 'See people with small gaps')}>
               <i style={{ background: '#f59e0b' }} />
               <span className="how-range how-r-amber">55% – 79%</span><span>Small gaps — some improvement needed</span></div>
             <div className="how-traffic-row sg-clickable"
-              {...innerClick(() => go('People', { people: 'training' }), 'See people who need training')}>
+              {...innerClick(() => go('People', { people: 'needs_training' }), 'See people who need training')}>
               <i style={{ background: '#ef4444' }} />
               <span className="how-range how-r-red">&lt; 55%</span><span>Needs training — significant gaps</span></div>
             <div className="how-traffic-row sg-clickable"
-              {...innerClick(() => go('People', { people: 'pending' }), 'See people with not enough information yet')}>
+              {...innerClick(() => go('People', { people: 'unknown' }), 'See people with not enough information yet')}>
               <i style={{ background: 'var(--sg-track)' }} />
               <span className="how-range" style={{ background: 'var(--tint-grey-bg)', color: 'var(--tint-grey-fg)' }}>Unknown</span>
               <span>Not enough information yet</span></div>
@@ -619,6 +629,7 @@ export function Settings({ user, org, refreshOrg, go, params }: Any) {
     return () => clearTimeout(t);
   }, [params.section]);
   const rows = lvlRows ?? asList(levels.data);
+  const isAdmin = ['super_admin', 'org_admin'].includes(user?.role);
   return <div className="set-page">
     <Hero p="set" art={<SettingsArt />}
       title={<>Sett<span className="set-grad">ings</span></>}
@@ -632,18 +643,21 @@ export function Settings({ user, org, refreshOrg, go, params }: Any) {
             <div><h3>Organisation</h3><p>Your company and your role in it.</p></div>
           </div>
           <form className="set-org-form" onSubmit={async e => {
-            e.preventDefault(); setSaving('org');
-            try { await patch('/organizations/me', { name: orgName }); toast('Organisation name saved'); refreshOrg(); }
+            e.preventDefault();
+            if (!orgName.trim()) { toast('Organisation name cannot be blank', 'err'); return; }
+            setSaving('org');
+            try { await patch('/organizations/me', { name: orgName.trim() }); toast('Organisation name saved'); refreshOrg(); }
             catch (err) { errToast(err); } finally { setSaving(''); }
           }}>
             <div className="set-org-row">
               <input className="set-input" value={orgName} onChange={e => setOrgName(e.target.value)}
-                onClick={stop} onKeyDown={stop}
+                onClick={stop} onKeyDown={stop} disabled={!isAdmin}
                 aria-label="Organisation name" placeholder="Organisation name" />
-              <button className="set-btn set-btn-grad" type="submit" disabled={saving === 'org'}
+              <button className="set-btn set-btn-grad" type="submit" disabled={saving === 'org' || !isAdmin}
                 onClick={stop} onKeyDown={stop}>
                 {saving === 'org' ? <span className="set-spin" /> : null}Save</button>
             </div>
+            {!isAdmin && <p className="set-signed">Only an organisation admin can rename the organisation.</p>}
             <p className="set-signed">You are signed in as {user?.name} ({user?.email}) · role: {roleChip(user?.role, go)}</p>
           </form>
         </div>
@@ -654,9 +668,10 @@ export function Settings({ user, org, refreshOrg, go, params }: Any) {
           {...clickProps(() => scrollFlash('set-users', 60), 'People who can sign in')}>
           <span className="set-chipicon set-t-purple">{I.people}</span>
           <div><h3>People Who Can Sign In</h3><p>Manage users and their access roles.</p></div>
-          <button className="set-btn set-btn-grad" onKeyDown={stop}
-            onClick={e => { stop(e); setInvite(true); }}>+ Invite Someone</button>
+          {isAdmin && <button className="set-btn set-btn-grad" onKeyDown={stop}
+            onClick={e => { stop(e); setInvite(true); }}>+ Invite Someone</button>}
         </div>
+        {!isAdmin && <p className="set-empty">Only an organisation admin can invite people or see invitations sent.</p>}
         {members.loading ? <div className="set-loading"><span className="set-spin" />Loading people…</div>
         : asList(members.data).length ? <ul className="set-members">
           {asList(members.data).map((m: Any, i: number) => {
@@ -679,8 +694,10 @@ export function Settings({ user, org, refreshOrg, go, params }: Any) {
         </div>}
         {lastInvite?.invite_link && <div className="set-invite-link">
           <span>Share this invite link:</span><code>{lastInvite.invite_link}</code>
-          <button className="set-btn" onKeyDown={stop}
-            onClick={e => { stop(e); navigator.clipboard?.writeText(lastInvite.invite_link); toast('Link copied'); }}>Copy</button>
+            <button className="set-btn" onKeyDown={stop}
+            onClick={async e => { stop(e);
+              try { await navigator.clipboard.writeText(lastInvite.invite_link); toast('Link copied'); }
+              catch { toast('Could not copy automatically — select the link and copy it manually', 'err'); } }}>Copy</button>
         </div>}
       </section>
 
@@ -697,21 +714,23 @@ export function Settings({ user, org, refreshOrg, go, params }: Any) {
               style={{ animationDelay: `${i * 0.07}s` }}>
               <span className="set-level-label sg-clickable"
                 {...clickProps(() => go('Skills Library'), 'Go to Skills Library — skills at every level')}>
-                {l.level}. {LEVELS[l.level] || l.name}</span>
-              <input className="set-input set-level-name" value={l.name || ''} onClick={stop} onKeyDown={stop}
+                {l.level}. {l.name || LEVELS[l.level]}</span>
+              <input className="set-input set-level-name" value={l.name || ''} onClick={stop} onKeyDown={stop} disabled={!isAdmin}
                 aria-label={`Name for level ${l.level}`}
                 onChange={e => setLvlRows(rows.map((r, j) => j === i ? { ...r, name: e.target.value } : r))} />
-              <input className="set-input" value={l.description || ''} onClick={stop} onKeyDown={stop}
+              <input className="set-input" value={l.description || ''} onClick={stop} onKeyDown={stop} disabled={!isAdmin}
                 placeholder="Plain-words description…" aria-label={`Description for level ${l.level}`}
                 onChange={e => setLvlRows(rows.map((r, j) => j === i ? { ...r, description: e.target.value } : r))} />
             </div>)}
           </div>
-          <button className="set-btn set-btn-grad set-level-save" disabled={saving === 'levels'} onKeyDown={stop}
+          {!isAdmin && <p className="set-empty">Only an organisation admin can edit level descriptions.</p>}
+          {isAdmin && <button className="set-btn set-btn-grad set-level-save" disabled={saving === 'levels'} onKeyDown={stop}
             onClick={async e => { stop(e);
+              if (rows.some((r: Any) => !String(r.name || '').trim())) { toast('Every level needs a name', 'err'); return; }
               setSaving('levels');
               try { await put('/proficiency-levels', { levels: rows }); toast('Level descriptions saved'); }
               catch (e) { errToast(e); } finally { setSaving(''); }
-            }}>{saving === 'levels' ? <span className="set-spin" /> : null}Save level descriptions</button>
+            }}>{saving === 'levels' ? <span className="set-spin" /> : null}Save level descriptions</button>}
         </> : <p className="set-empty sg-clickable"
           {...clickProps(() => go('Skills Library'), 'Go to Skills Library')}>Levels not available.</p>}
       </section>
@@ -732,10 +751,14 @@ export function Settings({ user, org, refreshOrg, go, params }: Any) {
       </section>}
     </div>
     {invite && <SimpleForm title="Invite someone" close={() => setInvite(false)}
-      fields={[['email', 'Email address *', 'email']]}
+      initial={{ role: 'hr_manager' }}
+      fields={[['email', 'Email address *', 'email'],
+        ['role', 'Role they will have', 'select', [
+          ['org_admin', 'Organisation Admin'], ['hr_manager', 'HR Manager'],
+          ['department_manager', 'Department Manager'], ['employee', 'Employee']]]]}
       submit={async (f: Any) => {
-        const r = await post('/organizations/invitations', { email: f.email, role: f.role || 'hr' });
-        setLastInvite(r); toast('Invitation created'); invites.reload();
+        const r = await post('/organizations/invitations', { email: f.email, role: f.role || 'hr_manager' });
+        setLastInvite(r); toast('Invitation created — share the link below'); invites.reload();
       }} />}
   </div>;
 }

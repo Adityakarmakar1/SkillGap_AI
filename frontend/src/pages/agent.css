@@ -165,3 +165,7 @@
 .agt-trace li.sg-clickable::after{top:4px;right:6px;font-size:11px}
 .agt-engine.sg-clickable{display:inline-block;border-radius:8px;padding:2px 8px}
 .agt-engine.sg-clickable::after{display:none}
+
+.agt-run-who{min-width:0;flex:1}
+.agt-run-who b,.agt-run-who small,.agt-gate-skill-main blockquote{overflow-wrap:anywhere}
+@media(max-width:720px){.agt-run-head{flex-wrap:wrap}.agt-progress{order:3}}

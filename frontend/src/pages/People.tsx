@@ -46,6 +46,15 @@ const AVA_GRADS = ['linear-gradient(135deg,#8b5cf6,#d946ef)', 'linear-gradient(1
 const hash = (s: string) => [...(s || '')].reduce((a, c) => a + c.charCodeAt(0), 0);
 const initials = (n: string) => (n || '?').split(/\s+/).filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase() || '?';
 const avaBg = (n: string) => AVA_GRADS[hash(n) % AVA_GRADS.length];
+/* clickProps, but keyboard activation only when the card itself is focused
+   (Enter/Space on inner buttons/selects must not also trigger the card). */
+const cp = (fn: () => void, label: string) => { const pr = clickProps(fn, label);
+  return { ...pr, onKeyDown: (e: Any) => { if (e.target === e.currentTarget) pr.onKeyDown(e); } }; };
+const HR_ROLES = ['super_admin', 'org_admin', 'hr_manager'];
+function useEscape(close: () => void) {
+  useEffect(() => { const h = (e: Any) => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', h); return () => document.removeEventListener('keydown', h); }, [close]);
+}
 
 function useCountUp(target: number, ms = 1100) {
   const [v, setV] = useState(0);
@@ -69,8 +78,8 @@ function readiness(e: Any) {
   if (light === 'needs_training' || light.includes('red')) return { key: 'needs_training', label: 'Needs training', tone: 'red', score };
   if (light === 'unknown') return { key: 'unknown', label: 'Not enough information yet', tone: 'grey', score };
   if (score == null) return { key: 'unknown', label: 'Not enough information yet', tone: 'grey', score };
-  if (score >= 85) return { key: 'ready', label: 'Ready for role', tone: 'green', score };
-  if (score >= 60) return { key: 'small_gaps', label: 'Small gaps', tone: 'amber', score };
+  if (score >= 80) return { key: 'ready', label: 'Ready for role', tone: 'green', score };
+  if (score >= 55) return { key: 'small_gaps', label: 'Small gaps', tone: 'amber', score };
   return { key: 'needs_training', label: 'Needs training', tone: 'red', score };
 }
 const DEPT_STYLES: [RegExp, Any, string, string][] = [
@@ -149,6 +158,10 @@ const CARD_FILTERS: Any = {
   ready: { label: 'Ready for role', test: isReady },
   training: { label: 'Need Training — everyone not yet ready (incl. not enough information yet)', test: needsTraining },
   pending: { label: 'Pending Review', test: hasPending },
+  needs: { label: 'Need more information (some required skills are still unknown)', test: (_e: Any) => true },
+  unknown: { label: 'Not enough information yet', test: (e: Any) => readiness(e).key === 'unknown' },
+  small_gaps: { label: 'Small gaps', test: (e: Any) => readiness(e).key === 'small_gaps' },
+  needs_training: { label: 'Needs training', test: (e: Any) => readiness(e).key === 'needs_training' },
 };
 
 export default function People({ user, openId, clearOpen, go, params }: Any) {
@@ -157,7 +170,8 @@ export default function People({ user, openId, clearOpen, go, params }: Any) {
   const [status, setStatus] = useState('');
   const [sel, setSel] = useState<number | null>(openId || null);
   const [detailSection, setDetailSection] = useState('');
-  const [peopleFilter, setPeopleFilter] = useState(''); // '' | training | pending (stat-card filters)
+  const [peopleFilter, setPeopleFilter] = useState(''); // stat-card / deep-link filter key
+  const [skillCtx, setSkillCtx] = useState(''); // skill named by a Skill Gaps deep link
   const [showAdd, setShowAdd] = useState(false); const [showImport, setShowImport] = useState(false);
   const [menuId, setMenuId] = useState<number | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -165,10 +179,10 @@ export default function People({ user, openId, clearOpen, go, params }: Any) {
   const applyPeopleFilter = (f: string, scroll = true) => {
     /* A card click replaces ALL filter state — no stale search/dept/role
        leaking in and hiding the very people the card counted. */
-    setQ(''); setDept(''); setRole('');
-    if (f === 'ready') { setStatus('ready'); setPeopleFilter('ready'); }
-    else if (f === 'training' || f === 'pending') { setStatus(''); setPeopleFilter(f); }
-    else { setStatus(''); setPeopleFilter(''); }
+    setQ(''); setDept(''); setRole(''); setSkillCtx('');
+    if (['ready', 'training', 'pending', 'needs', 'unknown', 'small_gaps', 'needs_training'].includes(f)) {
+      setStatus(''); setPeopleFilter(f);
+    } else { setStatus(''); setPeopleFilter(''); }
     if (scroll) scrollFlash('ppl-table', 80);
   };
   useEffect(() => { // deep-link params from other pages' cards
@@ -179,6 +193,7 @@ export default function People({ user, openId, clearOpen, go, params }: Any) {
     if (params.people) applyPeopleFilter(params.people, false);
     else { setStatus(''); setPeopleFilter(''); }
     setDept(params.dept || ''); setRole(params.role || ''); setQ(params.q || '');
+    setSkillCtx(params.skill || '');
     if (params.section) scrollFlash('ppl-' + params.section, 450);
     else if (params.people || params.dept || params.role || params.q) scrollFlash('ppl-table', 450);
   }, [params]); // eslint-disable-line
@@ -198,10 +213,16 @@ export default function People({ user, openId, clearOpen, go, params }: Any) {
   const depts = [...new Set(everyone.map((e: Any) => e.department).filter(Boolean))].sort();
   const roleNames = [...new Set([...asList(roles.data).map((r: Any) => r.name),
     ...everyone.map((e: Any) => e.job_role_name).filter(Boolean)])].sort();
+  const needsQ = useFetch(() => peopleFilter === 'needs'
+    ? get('/dashboard/overview').then((d: Any) => (d.needs_assessment || []).map((x: Any) => x.id))
+    : Promise.resolve(null), [peopleFilter]);
   let emps = asList(list.data);
   if (role) emps = emps.filter((e: Any) => e.job_role_name === role);
   if (status && !archived) emps = emps.filter((e: Any) => readiness(e).key === status);
-  if (peopleFilter && CARD_FILTERS[peopleFilter]) emps = emps.filter(CARD_FILTERS[peopleFilter].test);
+  if (peopleFilter === 'needs' && Array.isArray(needsQ.data))
+    emps = emps.filter((e: Any) => needsQ.data.includes(e.id));
+  else if (peopleFilter && peopleFilter !== 'needs' && CARD_FILTERS[peopleFilter])
+    emps = emps.filter(CARD_FILTERS[peopleFilter].test);
   const total = everyone.length;
   const readyCount = everyone.filter(CARD_FILTERS.ready.test).length;
   const needCount = everyone.filter(CARD_FILTERS.training.test).length;
@@ -211,7 +232,8 @@ export default function People({ user, openId, clearOpen, go, params }: Any) {
   const needPct = total ? (needCount / total) * 100 : 0;
   const cTotal = useCountUp(total), cReady = useCountUp(readyCount),
     cNeed = useCountUp(needCount), cPending = useCountUp(pendingTotal);
-  const canEdit = ['admin', 'hr', 'manager'].includes(user?.role);
+  const isHR = HR_ROLES.includes(user?.role);
+  const canReview = isHR || user?.role === 'department_manager';
   const mounted = useMounted();
   const reloadAll = () => { list.reload(); all.reload(); };
   if (sel) return <EmployeeDetail id={sel} user={user} go={nav} section={detailSection} back={() => { setSel(null); setDetailSection(''); reloadAll(); }} roles={asList(roles.data)} />;
@@ -233,17 +255,17 @@ export default function People({ user, openId, clearOpen, go, params }: Any) {
     <div className="ppl-grid4">
       {stats.map((s, i) => <div key={s.label} className={`ppl-card ppl-stat ppl-tint-${s.tint} sg-clickable`}
         style={{ animationDelay: `${0.05 + i * 0.08}s` }}
-        {...clickProps(() => applyPeopleFilter(s.filter), `Show ${s.label.toLowerCase()} in the table`)}>
+        {...cp(() => applyPeopleFilter(s.filter), `Show ${s.label.toLowerCase()} in the table`)}>
         <span className={`ppl-chip ppl-chip-${s.chip}`} style={{ animationDelay: `${i * 0.08}s` }}>{s.icon}</span>
         <div><div className="ppl-statnum">{s.num}</div><div className="ppl-statlabel">{s.label}</div>{s.sub && <div className="ppl-statsub">{s.sub}</div>}</div>
         {s.extra}</div>)}
     </div>
-    <div className="ppl-actions">
+    {isHR && <div className="ppl-actions">
       <button className="ppl-btn" onClick={async () => { try { await download('/employees/export.csv', 'people.csv'); toast('Download started'); } catch (e) { errToast(e); } }}>
         {I.download} Export Spreadsheet</button>
       <button className="ppl-btn" onClick={() => setShowImport(true)}>{I.upload} Import Spreadsheet</button>
       <button className="ppl-btn ppl-btn-primary" onClick={() => setShowAdd(true)}>{I.plus} Add Person</button>
-    </div>
+    </div>}
     <div className="ppl-filters">
       <div className="ppl-field">{I.search}
         <input placeholder="Search by name or email…" value={q} onChange={e => setQ(e.target.value)} aria-label="Search people" /></div>
@@ -265,8 +287,12 @@ export default function People({ user, openId, clearOpen, go, params }: Any) {
           <option value="archived">Archived</option></select>
         <span className="ppl-chev" style={{ position: 'absolute', display: 'flex' }}>{I.chev}</span></div>
     </div>
+    {skillCtx && <div className="ppl-activefilter" role="status">
+      <span>From Skill Gaps for <b>{skillCtx}</b>{dept ? <> in <b>{dept}</b></> : role ? <> in the <b>{role}</b> role</> : ''} — showing {emps.length} {emps.length === 1 ? 'person' : 'people'} in that group. Open a person to see their {skillCtx} evidence.</span>
+      <button onClick={() => applyPeopleFilter('all', false)}>Clear — show everyone ×</button></div>}
     {peopleFilter && <div className="ppl-activefilter" role="status">
-      <span>Showing <b>{emps.length} {emps.length === 1 ? 'person' : 'people'}</b> — {CARD_FILTERS[peopleFilter]?.label}
+      <span>{peopleFilter === 'needs' && !Array.isArray(needsQ.data) ? 'Loading…' :
+        <>Showing <b>{emps.length} {emps.length === 1 ? 'person' : 'people'}</b> — {CARD_FILTERS[peopleFilter]?.label}</>}
         {peopleFilter === 'pending' && <> ({pendingTotal} skills waiting across {pendingPeople} {pendingPeople === 1 ? 'person' : 'people'})</>}</span>
       <button onClick={() => applyPeopleFilter('all', false)}>Clear — show everyone ×</button></div>}
     {list.error && <div className="ppl-error" role="alert"><span>{list.error}</span>
@@ -312,13 +338,16 @@ export default function People({ user, openId, clearOpen, go, params }: Any) {
               aria-expanded={menuId === e.id} onClick={ev => { stop(ev); setMenuId(menuId === e.id ? null : e.id); }}>{I.dots}</button>
             {menuId === e.id && <div className="ppl-menu" role="menu" onClick={stop}>
               <button role="menuitem" onClick={() => { setMenuId(null); setDetailSection(''); setSel(e.id); }}>{I.eye} Open profile</button>
-              {canEdit && <button role="menuitem" onClick={async () => { setMenuId(null);
+              {canReview && <button role="menuitem" onClick={async () => { setMenuId(null);
                 try { await post(`/employees/${e.id}/gap-analysis`); toast(`Readiness re-checked for ${e.full_name}`); reloadAll(); }
                 catch (err) { errToast(err); } }}>{I.refresh} Re-check readiness</button>}
-              {canEdit && !archived && <button role="menuitem" className="ppl-menu-danger" onClick={async () => { setMenuId(null);
+              {isHR && !archived && <button role="menuitem" className="ppl-menu-danger" onClick={async () => { setMenuId(null);
                 if (!confirm(`Archive ${e.full_name}? They will be hidden from the active list.`)) return;
                 try { await del(`/employees/${e.id}`); toast(`${e.full_name} archived`); reloadAll(); }
                 catch (err) { errToast(err); } }}>{I.archive} Archive person</button>}
+              {isHR && archived && <button role="menuitem" onClick={async () => { setMenuId(null);
+                try { await patch(`/employees/${e.id}`, { status: 'active' }); toast(`${e.full_name} restored`); reloadAll(); }
+                catch (err) { errToast(err); } }}>{I.refresh} Restore person</button>}
             </div>}
           </div></td></tr>; })}</tbody>
       </table></div>
@@ -332,19 +361,26 @@ export default function People({ user, openId, clearOpen, go, params }: Any) {
 }
 
 function AddPerson({ roles, close, done }: Any) {
+  useEscape(close);
   const [f, setF] = useState<Any>({ full_name: '', email: '', department: '', designation: '', years_experience: 0, job_role_id: '' });
   const [busy, setBusy] = useState(false);
   const set = (k: string) => (e: Any) => setF({ ...f, [k]: e.target.value });
   return <Modal title="Add a person" onClose={close}><form className="space-y-3" onSubmit={async e => {
-    e.preventDefault(); setBusy(true);
-    try { await post('/employees', { ...f, years_experience: Number(f.years_experience) || 0, job_role_id: f.job_role_id ? Number(f.job_role_id) : null });
-      toast(`${f.full_name} added`); done(); } catch (err) { errToast(err); } finally { setBusy(false); } }}>
+    e.preventDefault();
+    const years = Number(f.years_experience);
+    if (!f.full_name.trim() || !f.email.trim()) { toast('Name and work email are required', 'err'); return; }
+    if (Number.isNaN(years) || years < 0 || years > 70) { toast('Years of experience must be between 0 and 70', 'err'); return; }
+    setBusy(true);
+    try { await post('/employees', { ...f, full_name: f.full_name.trim(), email: f.email.trim(),
+        department: f.department.trim(), designation: f.designation.trim(),
+        years_experience: years, job_role_id: f.job_role_id ? Number(f.job_role_id) : null });
+      toast(`${f.full_name.trim()} added`); done(); } catch (err) { errToast(err); } finally { setBusy(false); } }}>
     <Field label="Full name *"><Input required value={f.full_name} onChange={set('full_name')} /></Field>
     <Field label="Work email *"><Input required type="email" value={f.email} onChange={set('email')} /></Field>
     <div className="grid grid-cols-2 gap-3">
       <Field label="Department"><Input value={f.department} onChange={set('department')} placeholder="e.g. Engineering" /></Field>
       <Field label="Job title"><Input value={f.designation} onChange={set('designation')} placeholder="e.g. Analyst" /></Field>
-      <Field label="Years of experience"><Input type="number" min="0" value={f.years_experience} onChange={set('years_experience')} /></Field>
+      <Field label="Years of experience"><Input type="number" min="0" max="70" value={f.years_experience} onChange={set('years_experience')} /></Field>
       <Field label="Role they should match"><Select value={f.job_role_id} onChange={set('job_role_id')}>
         <option value="">Decide later</option>{roles.map((r: Any) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>
     </div>
@@ -353,22 +389,26 @@ function AddPerson({ roles, close, done }: Any) {
 }
 
 function ImportPeople({ close, done }: Any) {
+  useEscape(close);
   const [preview, setPreview] = useState<Any>(null); const [busy, setBusy] = useState(false);
   const pick = async (file: File) => {
+    if (!/\.(csv|xlsx)$/i.test(file.name)) { toast('Please choose a .csv or .xlsx file', 'err'); return; }
+    if (file.size > 10 * 1024 * 1024) { toast('That file is over 10 MB — please split it and try again', 'err'); return; }
     setBusy(true); const fd = new FormData(); fd.append('file', file);
     try { setPreview(await post('/employees/import/preview', fd)); } catch (e) { errToast(e); } finally { setBusy(false); }
   };
   return <Modal title="Import people from a spreadsheet" onClose={close} wide>
     <p className="text-sm text-slate-600 mb-3">Upload a CSV or Excel (.xlsx) file with columns like <b>full_name, email, department, designation</b>.
       We will show you a preview first — nothing is saved until you confirm.</p>
-    <Input type="file" accept=".csv,.xlsx,.xls" aria-label="Choose spreadsheet"
-      onChange={(e: Any) => e.target.files?.[0] && pick(e.target.files[0])} />
+    <Input type="file" accept=".csv,.xlsx" aria-label="Choose spreadsheet" disabled={busy}
+      onChange={(e: Any) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) pick(f); }} />
     {busy && <div className="ppl-loading" role="status"><span className="ppl-spin">◌</span>Reading your file…</div>}
     {preview && <div className="mt-4 space-y-3">
       <p className="text-sm"><Badge tone="green">{preview.valid_count ?? preview.rows?.length ?? 0} ready to import</Badge>{' '}
         {!!preview.errors?.length && <Badge tone="red">{preview.errors.length} row(s) with problems</Badge>}</p>
       {!!preview.errors?.length && <ul className="text-sm text-red-700 bg-red-50 rounded-lg p-3 space-y-1">
         {preview.errors.map((x: Any, i: number) => <li key={i}>Row {x.row}: {x.error}</li>)}</ul>}
+      {preview.rows?.length > 50 && <p className="text-sm text-slate-600">Showing the first 50 of {preview.rows.length} rows — all {preview.rows.length} will be imported.</p>}
       {!!preview.rows?.length && <div className="overflow-auto max-h-56 border border-slate-200 rounded-lg"><table className="w-full text-sm">
         <thead><tr className="bg-slate-50 text-left"><th className="p-2">Name</th><th className="p-2">Email</th><th className="p-2">Department</th></tr></thead>
         <tbody>{preview.rows.slice(0, 50).map((r: Any, i: number) => <tr key={i} className="border-t border-slate-100">
@@ -383,7 +423,16 @@ function ImportPeople({ close, done }: Any) {
 
 /* ---------------- Employee detail ---------------- */
 export function EmployeeDetail({ id, user, back, roles = [], go, section }: Any) {
-  const nav = go || (() => {});
+  const rawNav = go || (() => {});
+  /* Employees only have My Profile / Training / Assessments / How It Works:
+     never send them to a page their nav cannot show (dead click). */
+  const nav = (page: string, params?: Any) => {
+    if (user?.role === 'employee' && !['Training Plans', 'Assessments', 'How It Works', 'My Profile'].includes(page)) {
+      toast('That view is for HR and managers — your skills, plan and assessments are on this page');
+      return;
+    }
+    rawNav(page, params);
+  };
   const emp = useFetch(() => get(`/employees/${id}`), [id]);
   const skills = useFetch(() => get(`/employees/${id}/skills`), [id]);
   const gap = useFetch(() => get(`/employees/${id}/gap-analysis`).catch(() => null), [id]);
@@ -395,7 +444,8 @@ export function EmployeeDetail({ id, user, back, roles = [], go, section }: Any)
   const [paste, setPaste] = useState(''); const [busy, setBusy] = useState(''); const [workflow, setWorkflow] = useState<Any>(null);
   const [levels, setLevels] = useState<Any>({});
   const e: Any = emp.data || {};
-  const canEdit = ['admin', 'hr', 'manager'].includes(user?.role);
+  const isHR = HR_ROLES.includes(user?.role);
+  const canEdit = isHR || user?.role === 'department_manager'; // review / re-check / plans (backend: HR + dept manager)
   const refresh = () => { emp.reload(); skills.reload(); gap.reload(); history.reload(); plans.reload(); runs.reload(); };
   const act = async (label: string, fn: () => Promise<Any>, ok: string) => {
     setBusy(label); try { const r = await fn(); toast(ok); refresh(); return r; }
@@ -440,7 +490,7 @@ export function EmployeeDetail({ id, user, back, roles = [], go, section }: Any)
       </div>
       <div className="ppl-detailright">
         <div className="ppl-bigring sg-clickable" id="ppl-detail-readiness"
-          {...clickProps(() => nav('Skill Gaps', e.department ? { dept: e.department } : {}), 'Go to Skill Gaps for this department')}
+          {...cp(() => nav('Skill Gaps', e.department ? { dept: e.department } : {}), 'Go to Skill Gaps for this department')}
           aria-label={`Readiness ${score != null ? Math.round(score) + '%' : 'not known yet'} — ${r.label}. Go to Skill Gaps`}>
           <svg width="104" height="104" viewBox="0 0 104 104">
             <circle className="ppl-track" cx="52" cy="52" r="44" fill="none" strokeWidth="10" />
@@ -448,37 +498,40 @@ export function EmployeeDetail({ id, user, back, roles = [], go, section }: Any)
               strokeDasharray={ringC} strokeDashoffset={mounted ? ringC * (1 - Math.max(0, Math.min(100, score ?? 0)) / 100) : ringC} /></svg>
           <div className="ppl-bigringtxt"><b>{score != null ? `${cScore}%` : '—'}</b><span>readiness</span></div></div>
         {canEdit && <div className="ppl-detailactions">
-          <select aria-label="Assign role" value={e.job_role_id || ''} className="ppl-select"
+          {isHR && <select aria-label="Assign role" value={e.job_role_id || ''} className="ppl-select"
             onChange={async (ev: Any) => act('role', () => patch(`/employees/${id}`, { job_role_id: ev.target.value ? Number(ev.target.value) : null }), 'Role updated')}>
-            <option value="">Set role…</option>{roles.map((ro: Any) => <option key={ro.id} value={ro.id}>{ro.name}</option>)}</select>
+            <option value="">Set role…</option>{roles.map((ro: Any) => <option key={ro.id} value={ro.id}>{ro.name}</option>)}</select>}
           <button className="ppl-btn ppl-btn-sm" disabled={!!busy} onClick={() => act('gap', () => post(`/employees/${id}/gap-analysis`), 'Readiness re-checked')}>
             {I.refresh}{busy === 'gap' ? 'Checking…' : 'Re-check readiness'}</button>
-          <button className="ppl-btn ppl-btn-sm ppl-btn-danger" onClick={async () => { if (confirm(`Archive ${e.full_name}? They will be hidden from the active list.`))
-            await act('del', () => del(`/employees/${id}`), 'Person archived'); back?.(); }}>{I.archive}Archive</button>
+          {isHR && <button className="ppl-btn ppl-btn-sm ppl-btn-danger" disabled={!!busy} onClick={async () => { if (!confirm(`Archive ${e.full_name}? They will be hidden from the active list.`)) return;
+            const r = await act('del', () => del(`/employees/${id}`), 'Person archived'); if (r !== undefined) back?.(); }}>{I.archive}Archive</button>}
         </div>}
       </div>
       {gap.data?.summary && <p className="ppl-summary" style={{ flexBasis: '100%' }}>
-        {typeof gap.data.summary === 'string' ? gap.data.summary : JSON.stringify(gap.data.summary)}</p>}
+        {typeof gap.data.summary === 'string' ? gap.data.summary
+          : `${gap.data.summary.no_gap || 0} requirement(s) met · ${gap.data.summary.confirmed_gap || 0} confirmed gap(s) · ${gap.data.summary.potential_gap || 0} claimed but unconfirmed · ${gap.data.summary.insufficient_evidence || 0} not enough information yet`}</p>}
     </div>
 
     {canEdit && <div className="ppl-card ppl-agent sg-clickable" id="ppl-detail-agent" style={{ animationDelay: '.1s' }}
-      {...clickProps(() => nav('Agent Activity', asList(runs.data)[0]?.status ? { status: asList(runs.data)[0].status } : {}), 'Go to Agent Activity')}>
+      {...cp(() => nav('Agent Activity', asList(runs.data)[0]?.status ? { status: asList(runs.data)[0].status } : {}), 'Go to Agent Activity')}>
       {head(I.bot, 'var(--tint-purple-bg)', 'var(--tint-purple-fg)', 'Let the assistant do the legwork',
-        <button className="ppl-btn ppl-btn-primary" disabled={!!busy}
+        isHR ? <button className="ppl-btn ppl-btn-primary" disabled={!!busy}
           onClick={async ev => { stop(ev); const res = await act('wf', () => post(`/employees/${id}/agent-workflow`), 'Assistant finished — please review below'); if (res) setWorkflow(res); }}>
-          {I.play}{busy === 'wf' ? 'Working…' : 'Run full check'}</button>)}
+          {I.play}{busy === 'wf' ? 'Working…' : 'Run full check'}</button>
+        : <span className="ppl-muted">HR runs the full check</span>)}
       <p className="ppl-muted">Reads the resume, finds skills with evidence, compares them with the role, and drafts a training plan.
         You stay in control: nothing counts as confirmed until you approve it.</p>
       {workflow?.steps && <ol className="ppl-steps">{workflow.steps.map((s: Any, i: number) => {
         const done = s.status === 'done' || s.status === 'completed';
-        const wait = s.status === 'waiting' || s.status === 'paused';
+        const wait = /wait|paus|review/.test(String(s.status));
+        const failed = /fail|error|block/.test(String(s.status));
         return <li key={i} style={{ animationDelay: `${i * 0.09}s` }}>
-          <span className={`ppl-stepicon ${done ? 'ppl-step-done' : wait ? 'ppl-step-wait' : s.status === 'error' ? 'ppl-step-err' : 'ppl-step-run'}`}>
-            {done ? '✓' : wait ? 'Ⅱ' : s.status === 'error' ? '✕' : '…'}</span>
+          <span className={`ppl-stepicon ${done ? 'ppl-step-done' : wait ? 'ppl-step-wait' : failed ? 'ppl-step-err' : 'ppl-step-run'}`}>
+            {done ? '✓' : wait ? 'Ⅱ' : failed ? '✕' : '…'}</span>
           <span><b>{s.label || s.agent}</b>{s.detail ? <span className="ppl-muted"> — {s.detail}</span> : ''}</span></li>; })}</ol>}
       {workflow?.status && String(workflow.status).match(/wait|paus|review/i) && <div className="ppl-paused">
         <span>Paused for your approval of the skills below.</span>
-        <button className="ppl-btn ppl-btn-primary ppl-btn-sm" onClick={async ev => { stop(ev); const ids = asList(skills.data).filter((s: Any) => s.verification_status !== 'rejected').map((s: Any) => s.id);
+        <button className="ppl-btn ppl-btn-primary ppl-btn-sm" onClick={async ev => { stop(ev); const ids = asList(skills.data).filter((s: Any) => s.verification_status === 'pending_review').map((s: Any) => s.id);
           const res = await act('resume', () => post(`/agent-runs/${workflow.workflow_id}/resume`, { approved_skill_ids: ids }), 'Approved — finishing up'); if (res) setWorkflow(res); }}>
           Approve listed skills & continue</button></div>}
       {!!asList(runs.data).length && <details className="ppl-details" onClick={stop}><summary>Previous assistant runs</summary>
@@ -495,10 +548,10 @@ export function EmployeeDetail({ id, user, back, roles = [], go, section }: Any)
         <p className="ppl-muted" style={{ marginBottom: 14 }}>“Claimed” is what the resume suggests. “Confirmed” is what you have verified — only confirmed skills count toward readiness.</p>
         {skills.loading ? <div className="ppl-loading" role="status"><span className="ppl-spin">◌</span>Loading skills…</div>
         : asList(skills.data).length ? asList(skills.data).map((s: Any, i: number) => {
-          const confirmed = s.verification_status === 'confirmed' || s.verification_status === 'verified';
+          const confirmed = ['approved', 'confirmed', 'verified'].includes(s.verification_status);
           const rejected = s.verification_status === 'rejected';
           return <div key={s.id} className="ppl-skill sg-clickable" style={{ animationDelay: `${Math.min(i, 10) * 0.06}s` }}
-            {...clickProps(() => nav('Skills Library', { skill: s.skill_name, ...(s.category ? { category: s.category } : {}) }),
+            {...cp(() => nav('Skills Library', { skill: s.skill_name, ...(s.category ? { category: s.category } : {}) }),
               `Go to ${s.skill_name} in the Skills Library`)}>
             <div className="ppl-skilltop">
               <span className="ppl-skillname">{s.skill_name}{s.category && <span className="ppl-tag">{s.category}</span>}</span>
@@ -524,31 +577,39 @@ export function EmployeeDetail({ id, user, back, roles = [], go, section }: Any)
       </div>
 
       <div className="ppl-stack">
-        {canEdit && <div className="ppl-card" id="ppl-detail-documents" style={{ animationDelay: '.22s' }}>
+        {(canEdit || user?.role === 'employee') && <div className="ppl-card" id="ppl-detail-documents" style={{ animationDelay: '.22s' }}>
           {head(I.file, 'var(--tint-blue-bg)', 'var(--tint-blue-fg)', 'Resume')}
           {e.resume_text && <details className="ppl-details" style={{ marginTop: 0, marginBottom: 12 }}>
             <summary>View saved resume text</summary><pre className="ppl-resumeview">{e.resume_text}</pre></details>}
           <textarea rows={5} className="ppl-textarea" placeholder="Paste resume text here…" value={paste}
             onChange={(ev: Any) => setPaste(ev.target.value)} aria-label="Paste resume text" />
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 9, marginTop: 12 }}>
-            <button className="ppl-btn ppl-btn-primary ppl-btn-sm" disabled={!!busy}
-              onClick={async () => { const res = await act('ext', () => post(`/employees/${id}/extract`, paste ? { text: paste } : {}), 'Skills found — please review them');
-                if (res?.engine) toast(`Checked using: ${res.engine}`); }}>
-              {I.search}{busy === 'ext' ? 'Reading…' : 'Find skills in resume'}</button>
+            {isHR && <button className="ppl-btn ppl-btn-primary ppl-btn-sm" disabled={!!busy}
+              onClick={async () => {
+                if (!paste.trim() && !e.resume_text) { toast('Paste resume text or upload a document first', 'err'); return; }
+                const res = await act('ext', () => post(`/employees/${id}/extract`, paste.trim() ? { text: paste } : {}),
+                  'Resume checked — review the skills found');
+                if (res?.engine) toast(`Checked using: ${res.engine}`);
+                if (res && !(res.extracted?.length)) toast('No skills were found in that text — try the full resume', 'err');
+              }}>
+              {I.search}{busy === 'ext' ? 'Reading…' : 'Find skills in resume'}</button>}
             <label className="ppl-btn ppl-btn-sm" style={{ cursor: 'pointer' }}>
               {I.upload}Upload document
-              <input type="file" style={{ display: 'none' }} accept=".pdf,.docx,.txt,.md" onChange={async (ev: Any) => {
-                const f = ev.target.files?.[0]; if (!f) return; const fd = new FormData();
+              <input type="file" style={{ display: 'none' }} accept=".pdf,.docx,.txt,.csv,.xlsx" onChange={async (ev: Any) => {
+                const f = ev.target.files?.[0]; ev.target.value = ''; if (!f || busy) return;
+                if (!/\.(pdf|docx|txt|csv|xlsx)$/i.test(f.name)) { toast('Use a PDF, DOCX, TXT, CSV or XLSX file', 'err'); return; }
+                if (f.size > 10 * 1024 * 1024) { toast('That file is over 10 MB', 'err'); return; }
+                const fd = new FormData();
                 fd.append('file', f); fd.append('employee_id', String(id));
                 await act('doc', () => post('/documents/upload', fd), 'Document uploaded'); docs.reload(); }} /></label>
           </div>
           {!!asList(docs.data).length && <ul className="ppl-doclist">{asList(docs.data).map((d: Any) =>
-            <li key={d.id} className="sg-clickable" {...clickProps(() => scrollFlash('ppl-detail-documents', 60), 'Document on this profile')}>
+            <li key={d.id} className="sg-clickable" {...cp(() => scrollFlash('ppl-detail-documents', 60), 'Document on this profile')}>
               <span>{d.filename}</span><span>{d.status} · {fmtDate(d.created_at)}</span></li>)}</ul>}
         </div>}
 
         <div className="ppl-card sg-clickable" id="ppl-detail-gaps" style={{ animationDelay: '.28s' }}
-          {...clickProps(() => nav('Skill Gaps', e.department ? { dept: e.department } : {}), 'Go to Skill Gaps for this department')}>
+          {...cp(() => nav('Skill Gaps', e.department ? { dept: e.department } : {}), 'Go to Skill Gaps for this department')}>
           {head(I.gap, 'var(--tint-rose-bg)', 'var(--tint-rose-fg)', 'Gap check against the role')}
           {gapItems.length ? gapItems.map((g: Any, i: number) => {
             const state = String(g.state || '');
@@ -556,7 +617,7 @@ export function EmployeeDetail({ id, user, back, roles = [], go, section }: Any)
               : state.match(/unknown|no_info|missing|insufficient/i) ? ['var(--tint-grey-bg)', 'var(--tint-grey-fg)', '?']
               : state.match(/potential|unverified/i) ? ['var(--tint-amber-bg)', 'var(--tint-amber-fg)', '!'] : ['var(--tint-rose-bg)', 'var(--tint-rose-fg)', '✕'];
             return <div key={i} className="ppl-gapitem sg-clickable" style={{ animationDelay: `${Math.min(i, 10) * 0.05}s` }}
-              {...clickProps(() => nav('Skill Gaps', { skill: g.skill_name, ...(e.department ? { dept: e.department } : {}) }),
+              {...cp(() => nav('Skill Gaps', { skill: g.skill_name, ...(e.department ? { dept: e.department } : {}) }),
                 `Go to ${g.skill_name} in Skill Gaps`)}
               onClick={ev => { stop(ev); nav('Skill Gaps', { skill: g.skill_name, ...(e.department ? { dept: e.department } : {}) }); }}>
               <span className="ppl-gapdot" style={{ background: kind[0], color: kind[1], fontWeight: 800, fontSize: 13 }}>{kind[2]}</span>
@@ -572,7 +633,7 @@ export function EmployeeDetail({ id, user, back, roles = [], go, section }: Any)
         </div>
 
         <div className="ppl-card sg-clickable" id="ppl-detail-plan" style={{ animationDelay: '.34s' }}
-          {...clickProps(() => nav('Training Plans', { planEmpId: id }), 'Go to Training Plans for this person')}>
+          {...cp(() => nav('Training Plans', { planEmpId: id }), 'Go to Training Plans for this person')}>
           {head(I.plan, 'var(--tint-purple-bg)', 'var(--tint-purple-fg)', 'Training plan', canEdit ?
             <button className="ppl-btn ppl-btn-sm" disabled={!!busy}
               onClick={ev => { stop(ev); act('plan', () => post(`/employees/${id}/learning-plans/generate`), 'Training plan created'); }}>Create plan</button> : null)}
@@ -580,11 +641,11 @@ export function EmployeeDetail({ id, user, back, roles = [], go, section }: Any)
         </div>
 
         <div className="ppl-card sg-clickable" id="ppl-detail-assessments" style={{ animationDelay: '.4s' }}
-          {...clickProps(() => nav('Assessments', { empId: id }), 'Go to Assessments for this person')}>
+          {...cp(() => nav('Assessments', { empId: id }), 'Go to Assessments for this person')}>
           {head(I.award, 'var(--tint-amber-bg)', 'var(--tint-amber-fg)', 'Assessments')}
           {asList(assess.data).length ? <ul className="ppl-assess">{asList(assess.data).map((a: Any, i: number) =>
             <li key={i} className="sg-clickable"
-              {...clickProps(() => nav('Assessments', a.skill_name ? { skill: a.skill_name, empId: id } : { empId: id }), 'Go to Assessments')}
+              {...cp(() => nav('Assessments', a.skill_name ? { skill: a.skill_name, empId: id } : { empId: id }), 'Go to Assessments')}
               onClick={ev => { stop(ev); nav('Assessments', a.skill_name ? { skill: a.skill_name, empId: id } : { empId: id }); }}>
               <span>{a.title || a.skill_name || 'Assessment'}</span>
               <span className={`ppl-status ${a.status === 'completed' ? 'ppl-status-green' : 'ppl-status-amber'}`}>
@@ -599,6 +660,8 @@ export function EmployeeDetail({ id, user, back, roles = [], go, section }: Any)
 export function PlanList({ plans, canEdit, reload, go, empId }: Any) {
   const mounted = useMounted();
   const [generating, setGenerating] = useState(false);
+  const [busyPlan, setBusyPlan] = useState<Any>(null);
+  const [savingItem, setSavingItem] = useState<Any>(null);
   if (!plans.length) return <div className="ppl-empty"><b>No training plan yet</b>
     Generate one from this person's confirmed gaps — it will target the biggest gaps first.
     {canEdit && empId ? <div style={{ marginTop: 16 }}>
@@ -616,14 +679,16 @@ export function PlanList({ plans, canEdit, reload, go, empId }: Any) {
       <span className="ppl-plantitle">Plan
         <span className={`ppl-status ${p.status === 'approved' ? 'ppl-status-green' : 'ppl-status-amber'}`}>{p.status}</span>
         {!!items.length && <span className="ppl-tag">{doneCount} of {items.length} done</span>}</span>
-      {canEdit && p.status !== 'approved' && <button className="ppl-btn ppl-btn-primary ppl-btn-sm"
-        onClick={async ev => { stop(ev); try { await post(`/learning-plans/${p.id}/approve`); toast('Plan approved ✓'); reload(); } catch (err) { errToast(err); } }}>
-        {I.checkSm}Approve plan</button>}</div>
+      {canEdit && p.status !== 'approved' && <button className="ppl-btn ppl-btn-primary ppl-btn-sm" disabled={busyPlan === p.id}
+        onClick={async ev => { stop(ev); setBusyPlan(p.id);
+          try { await post(`/learning-plans/${p.id}/approve`); toast('Plan approved ✓'); reload(); }
+          catch (err) { errToast(err); } finally { setBusyPlan(null); } }}>
+        {I.checkSm}{busyPlan === p.id ? 'Approving…' : 'Approve plan'}</button>}</div>
     {!!items.length && <div className="ppl-planbar" role="progressbar" aria-valuenow={Math.round(pct)} aria-label="Plan progress">
       <div className="ppl-planfill" style={{ width: `${mounted ? pct : 0}%` }} /></div>}
     <ol className="ppl-planitems">{items.map((it: Any) =>
       <li key={it.id} className={`ppl-planitem ${it.status === 'completed' ? 'ppl-done' : ''} ${go ? 'sg-clickable' : ''}`}
-        {...(go ? clickProps(() => go('Training Plans', empId ? { planEmpId: empId } : {}), 'Go to Training Plans') : {})}
+        {...(go ? cp(() => go('Training Plans', empId ? { planEmpId: empId } : {}), 'Go to Training Plans') : {})}
         onClick={go ? (ev: Any) => { stop(ev); go('Training Plans', empId ? { planEmpId: empId } : {}); } : undefined}>
       <p><b>{it.phase ? `${it.phase}: ` : ''}{it.title}</b> {it.skill_name && (go
         ? <button className="ppl-tag ppl-tag-blue ppl-cellbtn" title={`Go to ${it.skill_name} in the Skills Library`}
@@ -637,8 +702,10 @@ export function PlanList({ plans, canEdit, reload, go, empId }: Any) {
       <div className="ppl-planrow">
         <span className={`ppl-status ${it.status === 'completed' ? 'ppl-status-green' : it.status === 'in_progress' ? 'ppl-status-amber' : 'ppl-status-grey'}`}>
           {String(it.status || 'not started').replace('_', ' ')}</span>
-        <select aria-label="Update progress" className="ppl-select" onClick={stop} value={it.status || 'not_started'}
-          onChange={async (ev: Any) => { try { await patch(`/learning-plan-items/${it.id}`, { status: ev.target.value }); toast('Progress saved'); reload(); } catch (err) { errToast(err); } }}>
+        <select aria-label="Update progress" className="ppl-select" onClick={stop} value={it.status || 'not_started'} disabled={savingItem === it.id}
+          onChange={async (ev: Any) => { setSavingItem(it.id);
+            try { await patch(`/learning-plan-items/${it.id}`, { status: ev.target.value }); toast('Progress saved'); reload(); }
+            catch (err) { errToast(err); } finally { setSavingItem(null); } }}>
           <option value="not_started">Not started</option><option value="in_progress">In progress</option><option value="completed">Completed ✓</option></select></div>
     </li>)}</ol></div>; })}</div>;
 }

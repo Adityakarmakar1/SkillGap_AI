@@ -728,3 +728,9 @@ html[data-theme="dark"] .hover\:bg-slate-50:hover{background-color:#2c2260}
 html[data-theme="dark"] .hover\:text-slate-900:hover{color:#fff}
 html[data-theme="dark"] .shadow-card{box-shadow:0 14px 36px rgba(5,2,24,.45)}
 html[data-theme="dark"] .shadow-xl,html[data-theme="dark"] .shadow-lg{box-shadow:0 24px 54px rgba(5,2,24,.65)}
+
+/* --- shell/auth dark spots missed by the generated overrides --- */
+html[data-theme="dark"] .sg-foot{color:#a79fd0}
+html[data-theme="dark"] .sg-results small,html[data-theme="dark"] .sg-results-note{color:#b8b0dd}
+html[data-theme="dark"] .sg-toast{border:1px solid rgba(196,181,253,.35)}
+html[data-theme="dark"] .sg-note-err{background:hsl(350,50%,18%);color:#fda4af}

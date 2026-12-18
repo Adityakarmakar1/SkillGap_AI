@@ -82,3 +82,23 @@ html,body{margin:0;padding:0;background:#eef0ff}
 .sg-flash{animation:sgFlash 2.4s ease both!important;border-radius:18px}
 @keyframes sgFlash{0%,60%{box-shadow:0 0 0 4px rgba(124,58,237,.65),0 18px 44px rgba(124,58,237,.3)}100%{box-shadow:0 0 0 0 rgba(124,58,237,0)}}
 @media(prefers-reduced-motion:reduce){.sg-clickable{transition:none}.sg-clickable:hover{transform:none}.sg-flash{animation:none!important;box-shadow:0 0 0 3px rgba(124,58,237,.6)}}
+
+/* --- shell bug-hunt fixes --- */
+.sg-bell i{top:1px;right:0;min-width:17px;height:17px;padding:0 4px;border-radius:999px;
+  display:flex;align-items:center;justify-content:center;font-style:normal;
+  font-size:10px;font-weight:800;color:#fff;line-height:1}
+.sg-results-note{margin:0;padding:10px 12px;font-size:13px;color:#7c739f}
+.sg-brand.sg-clickable::after{display:none}
+.sg-nav button:focus-visible,.sg-orgpill:focus-visible,.sg-org:focus-visible,
+.sg-bell:focus-visible,.sg-topava:focus-visible,.sg-burger:focus-visible,
+.sg-signout:focus-visible,.sg-results button:focus-visible{
+  outline:3px solid rgba(124,58,237,.55);outline-offset:2px}
+.sg-search{min-width:0}
+@media(max-width:640px){
+  .sg-top{gap:8px;padding-left:12px;padding-right:12px}
+  .sg-org{display:none} /* org pill lives in the drawer; topbar space is for search */
+  .sg-topava svg{display:none}
+  .sg-search input{font-size:16px;padding-left:38px} /* 16px stops iOS focus-zoom */
+  .sg-content{padding-left:14px;padding-right:14px}
+  .sg-foot{padding-left:14px;padding-right:14px}
+}
