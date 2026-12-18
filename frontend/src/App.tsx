@@ -6,7 +6,8 @@ import Overview from './pages/Overview';
 import People, { EmployeeDetail } from './pages/People';
 import SkillGaps from './pages/SkillGaps';
 import { Training, Assessments, SkillsLibrary, Roles } from './pages/Manage';
-import { Reports, Integrations, AgentActivity, HowItWorks, Settings } from './pages/Misc';
+import { Reports, Integrations, HowItWorks, Settings } from './pages/Misc';
+import AgentActivity from './pages/AgentActivity';
 import './shell.css';
 
 const ic = (d: Any) => <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
@@ -100,6 +101,11 @@ export default function App() {
     {menu && <div className="sg-scrim" onClick={() => setMenu(false)} />}
     <aside className={`sg-side ${menu ? 'open' : ''}`}>
       <div className="sg-brand">{LOGO}<div><b>SkillGap AI</b><small>Workforce Skill Intelligence</small></div></div>
+      <button className="sg-orgpill" onClick={() => go(isEmployee ? 'My Profile' : 'Team Overview')} title="Your organisation">
+        {ic(<><rect x="5" y="3" width="14" height="18" rx="1.5" /><path d="M9 8h2M13 8h2M9 12h2M13 12h2M10 21v-3h4v3" /></>)}
+        <span>{org?.name || 'Your organisation'}</span>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="m6 9 6 6 6-6" /></svg>
+      </button>
       <nav className="sg-nav" aria-label="Main">
         {nav.map((label, i) => <button key={label} onClick={() => go(label)} aria-current={current === label ? 'page' : undefined}
           className={current === label ? 'on' : ''} style={{ animationDelay: `${i * 45}ms` }}>{ICONS[label]}{label}</button>)}

@@ -15,6 +15,11 @@ html,body{margin:0;padding:0;background:#eef0ff}
 .sg-brand{display:flex;gap:11px;align-items:center;padding:22px 20px 18px;position:relative;z-index:2;animation:sgFade .6s ease both}
 .sg-brand b{font-size:19px;color:#fff;letter-spacing:-.02em;display:block;line-height:1.1}
 .sg-brand small{font-size:10.5px;color:#b9b0e8}
+.sg-orgpill{display:flex;align-items:center;gap:10px;margin:2px 14px 12px;padding:11px 14px;border-radius:13px;position:relative;z-index:2;
+  background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.16);color:#fff;font-size:14px;font-weight:600;cursor:pointer;
+  transition:background .18s ease,transform .18s ease;animation:sgFade .6s .08s ease both;text-align:left}
+.sg-orgpill span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sg-orgpill:hover{background:rgba(255,255,255,.16);transform:translateY(-1px)}
 .sg-nav{flex:1;overflow-y:auto;padding:6px 14px;position:relative;z-index:2;scrollbar-width:none}
 .sg-nav::-webkit-scrollbar{display:none}
 .sg-nav button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:10.5px 14px;margin:2px 0;border-radius:13px;
