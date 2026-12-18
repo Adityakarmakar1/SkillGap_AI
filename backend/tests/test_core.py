@@ -80,3 +80,34 @@ def test_api_rbac_tenant_and_mvp_loop(tmp_path, monkeypatch):
         assert doc["status"]=="awaiting_review"
         proc=c.post(f"/api/v1/documents/{doc['id']}/process",headers=H).json()
         assert proc["status"]=="completed"
+
+def test_agent_workflow_resume_persists_training_plan(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path}/wf.db")
+    monkeypatch.setenv("SKILLGAP_MOCK_LLM", "1")
+    for mod in list(sys.modules):
+        if mod.startswith("app."): del sys.modules[mod]
+    from fastapi.testclient import TestClient
+    from app.main import app
+    with TestClient(app) as c:
+        hr=c.post("/api/v1/auth/login",json={"email":"hr@demo.skillgap.ai","password":"Demo@123"}).json()
+        H={"Authorization":f"Bearer {hr['token']}"}
+        emps=c.get("/api/v1/employees",headers=H).json()
+        vik=[e for e in emps if e["full_name"]=="Vikram Rao"][0]
+        assert c.get(f"/api/v1/employees/{vik['id']}/learning-plans",headers=H).json()==[]
+        run=c.post(f"/api/v1/employees/{vik['id']}/agent-workflow",headers=H).json()
+        assert run["status"]=="awaiting_review", run
+        skills=c.get(f"/api/v1/employees/{vik['id']}/skills",headers=H).json()
+        pending=[s["id"] for s in skills if s["verification_status"]=="pending_review"]
+        done=c.post(f"/api/v1/agent-runs/{run['workflow_id']}/resume",headers=H,
+                    json={"approved_skill_ids":pending}).json()
+        assert done["status"]=="completed", done
+        assert done.get("learning_plan_id"), done
+        assert done["alignment_score"] is not None
+        plans=c.get(f"/api/v1/employees/{vik['id']}/learning-plans",headers=H).json()
+        assert len(plans)==1 and plans[0]["status"]=="draft" and len(plans[0]["items"])>=4, plans
+        # repeated resume/retry must not duplicate the plan
+        again=c.post(f"/api/v1/agent-runs/{run['workflow_id']}/resume",headers=H,
+                     json={"approved_skill_ids":[]}).json()
+        assert again["status"]=="completed"
+        plans2=c.get(f"/api/v1/employees/{vik['id']}/learning-plans",headers=H).json()
+        assert len(plans2)==1 and plans2[0]["id"]==plans[0]["id"]

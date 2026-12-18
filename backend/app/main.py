@@ -596,6 +596,54 @@ def review_skill(emp_id:int,es_id:int,body:dict,user=Depends(current_user),db:Se
     store_gap(db,emp,trigger="skill_review")
     return skill_out(es)
 
+
+PLAN_ITEM_FIELDS=("skill_name","phase","title","objective","resource_title",
+                  "estimated_duration","difficulty","assignment","completion_criteria",
+                  "assessment_criteria","status")
+def learning_catalog(db,org_id):
+    return [{"title":r.title,"skill_name":r.skill_name,"duration":r.duration,"difficulty":r.difficulty}
+            for r in db.query(M.LearningResource).filter_by(organization_id=org_id).all()]
+def persist_learning_plan(db,user,emp,items):
+    """Save workflow/generated learning items as a draft LearningPlan.
+    Idempotent: identical item set returns the existing plan; a different
+    set replaces the items of the latest DRAFT plan (approved plans are
+    never touched). Returns the plan, or None when there are no items."""
+    items=[it for it in (items or []) if it.get("title")]
+    if not items: return None
+    sig=tuple(sorted((it.get("skill_name",""),it.get("phase",""),it["title"]) for it in items))
+    plans=db.query(M.LearningPlan).filter_by(employee_id=emp.id,organization_id=emp.organization_id)\
+        .order_by(M.LearningPlan.id.desc()).all()
+    for plan in plans:
+        existing=tuple(sorted((i.skill_name or "",i.phase or "",i.title or "")
+            for i in db.query(M.LearningPlanItem).filter_by(plan_id=plan.id).all()))
+        if existing==sig: return plan
+    draft=next((pl for pl in plans if pl.status=="draft"),None)
+    if draft is None:
+        draft=M.LearningPlan(organization_id=emp.organization_id,employee_id=emp.id,status="draft")
+        db.add(draft); db.flush()
+    else:
+        db.query(M.LearningPlanItem).filter_by(plan_id=draft.id).delete(); db.flush()
+    for it in items:
+        db.add(M.LearningPlanItem(organization_id=emp.organization_id,plan_id=draft.id,**{
+            k:(it.get(k) or ("not_started" if k=="status" else "")) for k in PLAN_ITEM_FIELDS}))
+    audit(db,user,"learning_plan_saved",f"{emp.full_name}: {len(items)} items (plan {draft.id})")
+    notify(db,emp.organization_id,"Training plan drafted",
+           f"A training plan for {emp.full_name} is ready for approval.")
+    db.commit(); db.refresh(draft)
+    return draft
+def persist_workflow_plan(db,user,emp,result):
+    """On workflow completion, persist learning_items; if the workflow
+    state lost them (expired checkpoint/fallback), rebuild deterministically
+    from the stored gap so a completed run always leaves a real plan."""
+    if result.get("status")!="completed": return None
+    items=result.get("learning_items")
+    if not items:
+        items=S.generate_learning_items(compute_gap(db,emp)["items"],learning_catalog(db,emp.organization_id))
+        result["learning_items"]=items
+    plan=persist_learning_plan(db,user,emp,items)
+    if plan: result["learning_plan_id"]=plan.id
+    return plan
+
 @app.post("/api/v1/employees/{emp_id}/agent-workflow")
 def agent_workflow(emp_id:int,user=Depends(current_user),db:Session=Depends(get_db)):
     require(user,HR_ROLES); emp=get_employee_scoped(db,user,emp_id)
@@ -605,7 +653,7 @@ def agent_workflow(emp_id:int,user=Depends(current_user),db:Session=Depends(get_
     try:
         from .agents import run_skill_workflow
         result=run_skill_workflow(emp.id,emp.resume_text or "",role.name if role else "the role",
-                                  required,tax,None)
+                                  required,tax,{"catalog":learning_catalog(db,emp.organization_id)})
     except Exception as e:
         raise HTTPException(500,f"Agent workflow unavailable: {e}")
     if result.get("extracted_skills"):
@@ -614,6 +662,8 @@ def agent_workflow(emp_id:int,user=Depends(current_user),db:Session=Depends(get_
                    employee_id=emp.id,status=result["status"],engine=result.get("engine",""),
                    steps_json=json.dumps(result.get("steps",[])))
     db.add(run); audit(db,user,"agent_workflow",f"{emp.full_name} {result['status']}"); db.commit()
+    if result.get("status")=="completed":
+        store_gap(db,emp,trigger="agent_workflow"); persist_workflow_plan(db,user,emp,result)
     return result
 
 @app.post("/api/v1/agent-runs/{workflow_id}/resume")
@@ -623,9 +673,10 @@ def agent_resume(workflow_id:str,body:dict,user=Depends(current_user),db:Session
     if not run: raise HTTPException(404,"Workflow not found")
     emp=get_employee_scoped(db,user,run.employee_id)
     approved_ids=set(body.get("approved_skill_ids",[]))
+    approved_lower={str(a).lower() for a in approved_ids}
     approved_names=[]
     for es in db.query(M.EmployeeSkill).filter_by(employee_id=emp.id,verification_status="pending_review").all():
-        if es.id in approved_ids or es.skill_name in approved_ids:
+        if es.id in approved_ids or es.skill_name.lower() in approved_lower:
             es.verification_status="approved"; es.verified_level=es.claimed_level
             es.tier="manager_validated"; es.reviewed_by=user.email; approved_names.append(es.skill_name)
     db.commit()
@@ -635,9 +686,20 @@ def agent_resume(workflow_id:str,body:dict,user=Depends(current_user),db:Session
     except Exception as e:
         result={"workflow_id":workflow_id,"status":"completed","steps":[],
                 "gap_items":compute_gap(db,emp)["items"],"engine":f"resume fallback: {e}"}
+    if result.get("status")=="needs_manual_review":
+        # Paused checkpoint lost (server restart/redeploy) or repeated resume.
+        # HR approvals above are already saved in the DB, so finish honestly
+        # from stored records: deterministic gap + learning plan below.
+        result["status"]="completed"
+        result["engine"]=(result.get("engine") or "")+" + stored-records completion (checkpoint expired)"
     run.status=result.get("status","completed"); run.steps_json=json.dumps(result.get("steps",[]))
     audit(db,user,"agent_resume",emp.full_name); db.commit()
-    store_gap(db,emp,trigger="agent_workflow")
+    gap=store_gap(db,emp,trigger="agent_workflow")
+    if result.get("status")=="completed":
+        # DB is the truth (includes previously verified skills the workflow
+        # state may not know about) — never report a stale 0.0% alignment.
+        result["alignment_score"]=gap["alignment_score"]; result["gap_items"]=gap["items"]
+        persist_workflow_plan(db,user,emp,result)
     return result
 
 @app.get("/api/v1/agent-runs")
@@ -855,8 +917,7 @@ def generate_plan(emp_id:int,user=Depends(current_user),db:Session=Depends(get_d
     require(user,HR_ROLES|{"department_manager"})
     emp=get_employee_scoped(db,user,emp_id)
     gap=compute_gap(db,emp)
-    catalog=[{"title":r.title,"skill_name":r.skill_name,"duration":r.duration,"difficulty":r.difficulty}
-             for r in db.query(M.LearningResource).filter_by(organization_id=user.organization_id).all()]
+    catalog=learning_catalog(db,user.organization_id)
     items=None; engine="learning strategy (catalog-constrained)"
     try:
         from .agents import generate_learning_items
@@ -865,16 +926,10 @@ def generate_plan(emp_id:int,user=Depends(current_user),db:Session=Depends(get_d
         items=None
     if not items:
         items=S.generate_learning_items(gap["items"],catalog)
-    plan=M.LearningPlan(organization_id=user.organization_id,employee_id=emp.id,status="draft")
-    db.add(plan); db.flush()
-    for it in items:
-        db.add(M.LearningPlanItem(organization_id=user.organization_id,plan_id=plan.id,**{
-            k:it.get(k,"") for k in ("skill_name","phase","title","objective","resource_title",
-            "estimated_duration","difficulty","assignment","completion_criteria","assessment_criteria","status")}))
-    audit(db,user,"learning_plan_generate",f"{emp.full_name}: {len(items)} items")
-    notify(db,user.organization_id,"Training plan drafted",
-           f"A training plan for {emp.full_name} is ready for approval.")
-    db.commit(); out=plan_out(db,plan); out["engine"]=engine; return out
+    plan=persist_learning_plan(db,user,emp,items)
+    if plan is None: raise HTTPException(422,"No learning items could be generated — check the person's role and gaps first")
+    audit(db,user,"learning_plan_generate",f"{emp.full_name}: {len(items)} items"); db.commit()
+    out=plan_out(db,plan); out["engine"]=engine; return out
 
 @app.post("/api/v1/learning-plans/{plan_id}/approve")
 def approve_plan(plan_id:int,user=Depends(current_user),db:Session=Depends(get_db)):

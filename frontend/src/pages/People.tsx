@@ -580,7 +580,15 @@ export function EmployeeDetail({ id, user, back, roles = [], go, section }: Any)
 
 export function PlanList({ plans, canEdit, reload, go, empId }: Any) {
   const mounted = useMounted();
-  if (!plans.length) return <div className="ppl-empty"><b>No training plan yet</b>Create one and it will target the biggest gaps first.</div>;
+  const [generating, setGenerating] = useState(false);
+  if (!plans.length) return <div className="ppl-empty"><b>No training plan yet</b>
+    Generate one from this person's confirmed gaps — it will target the biggest gaps first.
+    {canEdit && empId ? <div style={{ marginTop: 16 }}>
+      <button className="ppl-btn ppl-btn-primary" disabled={generating}
+        onClick={async ev => { stop(ev); setGenerating(true);
+          try { await post(`/employees/${empId}/learning-plans/generate`); toast('Training plan generated ✓'); reload(); }
+          catch (err) { errToast(err); } finally { setGenerating(false); } }}>
+        {I.spark}{generating ? 'Generating…' : 'Generate training plan'}</button></div> : null}</div>;
   return <div>{plans.map((p: Any) => {
     const items: Any[] = p.items || [];
     const doneCount = items.filter((it: Any) => it.status === 'completed').length;

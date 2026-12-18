@@ -239,9 +239,9 @@ export function Training({ user, go, params }: Any) {
       </div>
       {sel
         ? <div className="trn-plandisplay">{plans.loading ? <Loading />
-            : <PlanList plans={asList(plans.data)} canEdit={user.role !== 'employee'} reload={plans.reload} />}</div>
+            : <PlanList plans={asList(plans.data)} canEdit={user.role !== 'employee'} reload={plans.reload} go={go} empId={sel ? Number(sel) : undefined} />}</div>
         : <div className="sg-clickable" {...cp(() => go('People', { people: 'all' }), 'Go to People to choose a person')}>
-            <EmptyBox p="trn" title="No person chosen yet" hint="Plans are created from a person's profile, based on their confirmed gaps." /></div>}
+            <EmptyBox p="trn" title="No person chosen yet" hint="Choose a person, then generate a plan from their confirmed gaps." /></div>}
     </section>
     <div className="trn-reshead" id="trn-resources" style={{ animation: 'mgUp .6s .1s ease both' }}>
       <span className="trn-resicon">{I.book}</span>
