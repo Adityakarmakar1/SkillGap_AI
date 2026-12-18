@@ -1,0 +1,17 @@
+FROM node:20-alpine AS frontend
+WORKDIR /build
+COPY frontend/package.json frontend/package-lock.json* ./
+RUN npm install --silent
+COPY frontend/ ./
+RUN npm run build
+FROM python:3.12-slim
+WORKDIR /app
+COPY backend/requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+COPY backend/app ./app
+COPY backend/migrations ./migrations
+COPY --from=frontend /build/dist ./static
+ENV PORT=8000 FRONTEND_DIST=/app/static
+EXPOSE 8000
+HEALTHCHECK CMD python -c "import urllib.request;urllib.request.urlopen('http://localhost:'+__import__('os').environ.get('PORT','8000')+'/health')"
+CMD ["sh","-c","uvicorn app.main:app --host 0.0.0.0 --port ${PORT}"]

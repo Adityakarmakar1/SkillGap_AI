@@ -1,0 +1,22 @@
+services:
+  app:
+    build: .
+    ports: ["8000:8000"]
+    environment:
+      - JWT_SECRET=${JWT_SECRET:-dev-only-change-me}
+      - DATABASE_URL=${DATABASE_URL:-sqlite:////app/skillgap.db}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GOOGLE_SERVICE_ACCOUNT_JSON=${GOOGLE_SERVICE_ACCOUNT_JSON:-}
+      - SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN:-}
+      - REDIS_URL=redis://redis:6379/0
+    depends_on: [redis]
+  redis:
+    image: redis:7-alpine
+    profiles: ["full"]
+  db:
+    image: postgres:16-alpine
+    profiles: ["full"]
+    environment: [POSTGRES_DB=skillgap, POSTGRES_USER=skillgap, POSTGRES_PASSWORD=skillgap]
+    ports: ["5432:5432"]
