@@ -214,7 +214,7 @@ export function Training({ user, go, params }: Any) {
       setDraft(String(params.planEmpId)); setSel(String(params.planEmpId));
       scrollFlash('trn-plan', 500);
     } else if (params.skill) { setFilter('all'); scrollFlash('trn-res-' + slug(params.skill), 650); }
-    else if (params.section) scrollFlash('trn-' + params.section, 450);
+    else if (params.section) { setFilter('all'); scrollFlash('trn-' + params.section, 450); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
   return <div className="trn-page">
@@ -322,8 +322,8 @@ export function Assessments({ user, go, params }: Any) {
       const map: Any = { in_progress: 'assigned', assigned: 'assigned', completed: 'completed',
         scored: 'completed', needs_review: 'needs_human_review', needs_human_review: 'needs_human_review' };
       setAttemptFilter(map[params.status] || 'all'); scrollFlash('asm-attempts', 600);
-    } else if (params.skill) scrollFlash('asm-row-' + slug(params.skill), 600);
-    else if (params.section) scrollFlash('asm-' + params.section, 500);
+    } else { setAttemptFilter('all'); if (params.skill) scrollFlash('asm-row-' + slug(params.skill), 600);
+      else if (params.section) scrollFlash('asm-' + params.section, 500); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
   const startAttempt = async (attemptId: number) => {
@@ -532,10 +532,10 @@ export function SkillsLibrary({ go, params }: Any) {
       if (hit) setClosed((c: Any) => ({ ...c, [hit.category || 'Other']: false }));
       scrollFlash('lib-skill-' + slug(params.skill), 650);
     } else if (params.q) { setQ(params.q); scrollFlash('lib-list', 550); }
-    else if (params.category) {
+    else if (params.category) { setQ('');
       setClosed((c: Any) => ({ ...c, [params.category]: false }));
       scrollFlash('lib-cat-' + slug(params.category), 600);
-    } else if (params.section) scrollFlash('lib-' + params.section, 500);
+    } else if (params.section) { setQ(''); scrollFlash('lib-' + params.section, 500); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params, skills.loading]);
   return <div className="lib-page">
@@ -667,7 +667,7 @@ export function Roles({ go, params }: Any) {
     if (params.role) { setQ(params.role); scrollFlash('rol-role-' + slug(params.role), 650); }
     else if (params.skill) { setQ(''); scrollFlash('rol-yours', 600); }
     else if (params.q) { setQ(params.q); scrollFlash('rol-yours', 550); }
-    else if (params.section) scrollFlash('rol-' + params.section, 500);
+    else if (params.section) { setQ(''); scrollFlash('rol-' + params.section, 500); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params, roles.loading]);
   return <div className="rol-page">

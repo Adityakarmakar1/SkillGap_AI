@@ -316,7 +316,7 @@ export function Integrations({ go, params }: Any) {
   const [busy, setBusy] = useState('');
   const [logTool, setLogTool] = useState(params.q || '');
   useEffect(() => {
-    if (params.q) setLogTool(params.q);
+    setLogTool(params.q || '');
     if (params.section) scrollFlash(params.section === 'log' ? 'int-log' : `int-card-${params.section}`, 450);
   }, [params.section, params.q]);
   const run = async (key: string, fn: () => Promise<Any>) => {

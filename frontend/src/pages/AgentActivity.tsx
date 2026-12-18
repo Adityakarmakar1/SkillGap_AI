@@ -148,8 +148,9 @@ export default function AgentActivity({ go, params }: Any) {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     const st = String(params.status || '').toLowerCase();
-    if (st) setFilter(st === 'pending' || st === 'waiting' ? 'waiting'
+    setFilter(st === 'pending' || st === 'waiting' ? 'waiting'
       : st === 'completed' || st === 'done' ? 'done'
+      : st === 'today' ? 'today'
       : st === 'attention' ? 'attention' : 'all');
     if (params.section || st) scrollFlash(`agt-${params.section || 'runs'}`, 450);
   }, [params.status, params.section]);
@@ -172,7 +173,9 @@ export default function AgentActivity({ go, params }: Any) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [runs]);
   const cToday = useCountUp(counts.today), cTotal = useCountUp(counts.all), cPending = useCountUp(counts.waiting);
-  const shown = runs.filter((r: Any) => filter === 'all' || runState(r.status).key === filter);
+  const shown = runs.filter((r: Any) => filter === 'all' ? true
+    : filter === 'today' ? (r.created_at && new Date(r.created_at).toDateString() === today)
+    : runState(r.status).key === filter);
 
   const liveRef = useRef(false);
   liveRef.current = busy || runs.some((r: Any) => runState(r.status).key === 'running');
@@ -226,7 +229,7 @@ export default function AgentActivity({ go, params }: Any) {
             : <span className="agt-live off"><i />Offline</span>}
       </div>
       <div className="agt-card agt-stat agt-tint-purple sg-clickable" style={{ animationDelay: '.13s' }}
-        {...clickProps(() => showRuns('all'), 'See all assistant runs')}>
+        {...clickProps(() => showRuns('today'), 'See assistant runs from today')}>
         <span className="agt-chipicon agt-t-purple">{I.bolt}</span>
         <div><div className="agt-stat-num">{cToday}</div><div className="agt-stat-label">Runs Today</div></div>
       </div>
@@ -281,7 +284,7 @@ export default function AgentActivity({ go, params }: Any) {
       </div>}
 
       {runs.length > 0 && <div className="agt-filters" role="tablist" aria-label="Filter runs">
-        {[['all', 'All', counts.all], ['waiting', 'Pending approval', counts.waiting],
+        {[['all', 'All', counts.all], ['today', 'Today', counts.today], ['waiting', 'Pending approval', counts.waiting],
           ['done', 'Completed', counts.done], ['attention', 'Needs attention', counts.attention]].map(([k, label, n]) =>
           <button key={k as string} role="tab" aria-selected={filter === k}
             className={filter === k ? 'on' : ''} onClick={() => setFilter(k as string)}>

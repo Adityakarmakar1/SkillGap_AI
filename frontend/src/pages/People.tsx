@@ -137,6 +137,20 @@ function HeroArt() {
   </svg>;
 }
 
+/* Shared card predicates: the SAME function counts a stat card and filters
+   the table below it, so the number and the rows always agree.
+   Need Training = everyone not yet ready (small gaps, needs training, and
+   not-enough-information-yet) — matches the reference count of 4. */
+const isReady = (e: Any) => readiness(e).key === 'ready';
+const needsTraining = (e: Any) => !isReady(e);
+const hasPending = (e: Any) => (e.pending_reviews || 0) > 0;
+const CARD_FILTERS: Any = {
+  all: { label: 'everyone', test: (_e: Any) => true },
+  ready: { label: 'Ready for role', test: isReady },
+  training: { label: 'Need Training — everyone not yet ready (incl. not enough information yet)', test: needsTraining },
+  pending: { label: 'Pending Review', test: hasPending },
+};
+
 export default function People({ user, openId, clearOpen, go, params }: Any) {
   const nav = go || (() => {});
   const [q, setQ] = useState(''); const [dept, setDept] = useState(''); const [role, setRole] = useState('');
@@ -149,7 +163,10 @@ export default function People({ user, openId, clearOpen, go, params }: Any) {
   const menuRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => { if (openId) { setSel(openId); clearOpen?.(); } }, [openId]); // eslint-disable-line
   const applyPeopleFilter = (f: string, scroll = true) => {
-    if (f === 'ready') { setStatus('ready'); setPeopleFilter(''); }
+    /* A card click replaces ALL filter state — no stale search/dept/role
+       leaking in and hiding the very people the card counted. */
+    setQ(''); setDept(''); setRole('');
+    if (f === 'ready') { setStatus('ready'); setPeopleFilter('ready'); }
     else if (f === 'training' || f === 'pending') { setStatus(''); setPeopleFilter(f); }
     else { setStatus(''); setPeopleFilter(''); }
     if (scroll) scrollFlash('ppl-table', 80);
@@ -158,10 +175,10 @@ export default function People({ user, openId, clearOpen, go, params }: Any) {
     if (!params || !Object.keys(params).length) return;
     if (params.empId) { setSel(params.empId); setDetailSection(params.section || ''); return; }
     setSel(null); setDetailSection('');
-    if (params.dept != null) setDept(params.dept);
-    if (params.role != null) setRole(params.role);
-    if (params.q != null) setQ(params.q);
+    /* Deep-link params replace filter state wholesale, never merge. */
     if (params.people) applyPeopleFilter(params.people, false);
+    else { setStatus(''); setPeopleFilter(''); }
+    setDept(params.dept || ''); setRole(params.role || ''); setQ(params.q || '');
     if (params.section) scrollFlash('ppl-' + params.section, 450);
     else if (params.people || params.dept || params.role || params.q) scrollFlash('ppl-table', 450);
   }, [params]); // eslint-disable-line
@@ -184,11 +201,11 @@ export default function People({ user, openId, clearOpen, go, params }: Any) {
   let emps = asList(list.data);
   if (role) emps = emps.filter((e: Any) => e.job_role_name === role);
   if (status && !archived) emps = emps.filter((e: Any) => readiness(e).key === status);
-  if (peopleFilter === 'training') emps = emps.filter((e: Any) => ['needs_training', 'small_gaps'].includes(readiness(e).key));
-  if (peopleFilter === 'pending') emps = emps.filter((e: Any) => (e.pending_reviews || 0) > 0);
+  if (peopleFilter && CARD_FILTERS[peopleFilter]) emps = emps.filter(CARD_FILTERS[peopleFilter].test);
   const total = everyone.length;
-  const readyCount = everyone.filter((e: Any) => readiness(e).key === 'ready').length;
-  const needCount = everyone.filter((e: Any) => ['needs_training', 'small_gaps'].includes(readiness(e).key)).length;
+  const readyCount = everyone.filter(CARD_FILTERS.ready.test).length;
+  const needCount = everyone.filter(CARD_FILTERS.training.test).length;
+  const pendingPeople = everyone.filter(CARD_FILTERS.pending.test).length;
   const pendingTotal = everyone.reduce((a: number, e: Any) => a + (e.pending_reviews || 0), 0);
   const readyPct = total ? (readyCount / total) * 100 : 0;
   const needPct = total ? (needCount / total) * 100 : 0;
@@ -207,7 +224,7 @@ export default function People({ user, openId, clearOpen, go, params }: Any) {
       extra: <Ring pct={readyPct} colour="#22c55e" /> },
     { icon: I.target, chip: 'red', tint: 'red', num: cNeed, label: 'Need Training', filter: 'training',
       extra: <Ring pct={needPct} colour="#ef4444" /> },
-    { icon: I.hour, chip: 'amber', tint: 'amber', num: cPending, label: 'Pending Review', filter: 'pending' },
+    { icon: I.hour, chip: 'amber', tint: 'amber', num: cPending, label: 'Pending Review', filter: 'pending', sub: `skills · ${pendingPeople} ${pendingPeople === 1 ? 'person' : 'people'}` },
   ];
   return <div className="ppl">
     <div className="ppl-hero"><HeroArt />
@@ -218,7 +235,7 @@ export default function People({ user, openId, clearOpen, go, params }: Any) {
         style={{ animationDelay: `${0.05 + i * 0.08}s` }}
         {...clickProps(() => applyPeopleFilter(s.filter), `Show ${s.label.toLowerCase()} in the table`)}>
         <span className={`ppl-chip ppl-chip-${s.chip}`} style={{ animationDelay: `${i * 0.08}s` }}>{s.icon}</span>
-        <div><div className="ppl-statnum">{s.num}</div><div className="ppl-statlabel">{s.label}</div></div>
+        <div><div className="ppl-statnum">{s.num}</div><div className="ppl-statlabel">{s.label}</div>{s.sub && <div className="ppl-statsub">{s.sub}</div>}</div>
         {s.extra}</div>)}
     </div>
     <div className="ppl-actions">
@@ -249,8 +266,9 @@ export default function People({ user, openId, clearOpen, go, params }: Any) {
         <span className="ppl-chev" style={{ position: 'absolute', display: 'flex' }}>{I.chev}</span></div>
     </div>
     {peopleFilter && <div className="ppl-activefilter" role="status">
-      <span>Showing: <b>{peopleFilter === 'pending' ? 'people with skills waiting for your review' : 'people who need training (small gaps or needs training)'}</b></span>
-      <button onClick={() => applyPeopleFilter('all', false)}>Show everyone ×</button></div>}
+      <span>Showing <b>{emps.length} {emps.length === 1 ? 'person' : 'people'}</b> — {CARD_FILTERS[peopleFilter]?.label}
+        {peopleFilter === 'pending' && <> ({pendingTotal} skills waiting across {pendingPeople} {pendingPeople === 1 ? 'person' : 'people'})</>}</span>
+      <button onClick={() => applyPeopleFilter('all', false)}>Clear — show everyone ×</button></div>}
     {list.error && <div className="ppl-error" role="alert"><span>{list.error}</span>
       <button onClick={list.reload}>Try again</button></div>}
     <div className="ppl-card ppl-tablecard" id="ppl-table" style={{ animationDelay: '.3s' }}>
@@ -268,7 +286,7 @@ export default function People({ user, openId, clearOpen, go, params }: Any) {
             <div><div className="ppl-pname">{e.full_name}</div>
               <div className="ppl-pemail">{e.email}{e.designation ? ` · ${e.designation}` : ''}</div></div></div></td>
           <td>{e.department ? <button className="ppl-dept ppl-cellbtn" style={{ background: ds.bg, color: ds.fg }}
-              title={`Show only ${e.department}`} onClick={ev => { stop(ev); setDept(e.department); scrollFlash('ppl-table', 60); }}>
+              title={`Show only ${e.department}`} onClick={ev => { stop(ev); setQ(''); setRole(''); setStatus(''); setPeopleFilter(''); setDept(e.department); scrollFlash('ppl-table', 60); }}>
               {ds.icon}{e.department}</button>
             : <span className="ppl-dash">—</span>}</td>
           <td className="ppl-role">{e.job_role_name
