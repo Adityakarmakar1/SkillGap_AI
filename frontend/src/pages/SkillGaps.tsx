@@ -47,7 +47,7 @@ function colIcon(name: string, mode: string) {
   if (/data|analytics|ml|ai\b/.test(n)) return I.db;
   return I.layers;
 }
-const COL_FG = ['#6d28d9', '#0369a1', '#0f766e', '#be185d', '#b45309', '#2563eb'];
+const COL_FG = ['var(--tint-purple-fg)', 'var(--tint-blue-fg)', 'var(--tint-teal-fg)', 'var(--tint-pink-fg)', 'var(--tint-amber-fg)', 'var(--tint-blue-fg)'];
 /* clickProps, but keyboard activation only when the card itself is focused
    (Enter/Space on inner buttons/selects must not also trigger the card). */
 const cp = (fn: () => void, label: string) => { const p = clickProps(fn, label);
@@ -246,13 +246,13 @@ export default function SkillGaps({ go, params }: Any) {
             Check people against a role first — results will appear here.</div>}
         <div className="gap-legend" id="gap-legend">
           <button type="button" onClick={() => go('People', { people: 'ready' })} title="Go to People who are ready">
-            <i className="gap-dot" style={{ background: '#bbf7d0' }} /> 80% or more meet the requirement</button>
+            <i className="gap-dot" style={{ background: 'var(--tint-green-bg)' }} /> 80% or more meet the requirement</button>
           <button type="button" onClick={() => go('People', { people: 'training' })} title="Go to People who need training">
-            <i className="gap-dot" style={{ background: '#fde68a' }} /> Some meet it — training will help</button>
+            <i className="gap-dot" style={{ background: 'var(--tint-amber-bg)' }} /> Some meet it — training will help</button>
           <button type="button" onClick={() => go('People', { people: 'pending' })} title="Go to People awaiting confirmation">
-            <i className="gap-dot" style={{ background: '#fecdd3' }} /> Nobody confirmed at the required level yet</button>
+            <i className="gap-dot" style={{ background: 'var(--tint-rose-bg)' }} /> Nobody confirmed at the required level yet</button>
           <button type="button" onClick={() => go('Skills Library')} title="Go to the Skills Library">
-            <i className="gap-dot" style={{ background: '#e7e5f2' }} /> — not applicable here</button>
+            <i className="gap-dot" style={{ background: 'var(--tint-grey-bg)' }} /> — not applicable here</button>
         </div>
       </div>
       <div className="gap-card gap-distcard sg-clickable" id="gap-distribution" style={{ animationDelay: '.44s' }}
@@ -261,8 +261,8 @@ export default function SkillGaps({ go, params }: Any) {
           <h2>How Skill Levels Are Spread Across the Team</h2></div>
         {dist.some((d: Any) => d.count > 0) ? <ResponsiveContainer width="100%" height={280}>
           <BarChart data={dist}><CartesianGrid strokeDasharray="3 3" stroke="#ece8fb" />
-            <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#5b5480' }} axisLine={{ stroke: '#e7e2fb' }} />
-            <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#5b5480' }} axisLine={{ stroke: '#e7e2fb' }} />
+            <XAxis dataKey="name" tick={{ fontSize: 12, fill: 'var(--sg-muted)' }} axisLine={{ stroke: 'var(--sg-track)' }} />
+            <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: 'var(--sg-muted)' }} axisLine={{ stroke: 'var(--sg-track)' }} />
             <Tooltip formatter={(v: Any) => [v, 'Confirmed skills']}
               contentStyle={{ borderRadius: 13, border: '1px solid rgba(124,58,237,.15)', boxShadow: '0 12px 30px rgba(80,50,180,.16)' }} />
             <RBar dataKey="count" radius={[9, 9, 3, 3]} animationDuration={1100}>

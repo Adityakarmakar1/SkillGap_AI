@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { post, toast, errToast, type Any } from '../api';
 import { clickProps, stop, scrollFlash } from '../ui';
 import './login.css';
+import ThemeToggle from '../ThemeToggle';
 
 const DEMO = [
   ['hr@demo.skillgap.ai', 'HR Manager — full people access (best for the demo)'],
@@ -123,6 +124,7 @@ export default function Auth({ onAuth }: { onAuth: (r: Any) => void }) {
     <button type="button" className="sg-eye" aria-label={showPw ? 'Hide password' : 'Show password'} onClick={() => setShowPw(!showPw)}>{showPw ? I.eyeOff : I.eye}</button></>);
 
   return <div className="sg-login">
+    <ThemeToggle className="sg-theme-toggle-login" />
     <div className="sg-curve"/><div className="sg-dots"/><div className="sg-blob sg-blob-a"/><div className="sg-blob sg-blob-b"/>
     <svg className="sg-waves" viewBox="0 0 800 190" preserveAspectRatio="none" aria-hidden>
       {[0, 22, 44, 66, 88].map(o => <path key={o} d={`M-20 ${150 - o} C 180 ${70 - o}, 340 ${190 - o}, 540 ${110 - o} S 760 ${60 - o}, 830 ${100 - o}`} fill="none" stroke="#b7a6f5" strokeWidth="1.4" opacity={0.75 - o / 160}/>)}

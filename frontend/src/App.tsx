@@ -9,6 +9,7 @@ import { Training, Assessments, SkillsLibrary, Roles } from './pages/Manage';
 import { Reports, Integrations, HowItWorks, Settings } from './pages/Misc';
 import AgentActivity from './pages/AgentActivity';
 import './shell.css';
+import ThemeToggle from './ThemeToggle';
 
 const ic = (d: Any) => <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
   stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{d}</svg>;
@@ -141,7 +142,8 @@ export default function App() {
               <span>{p.full_name}<small>{[p.designation || p.job_role_name, p.department].filter(Boolean).join(' · ')}</small></span>
             </button>)}</div>}
         </div>}
-        <div className="relative" style={{ marginLeft: isEmployee ? 'auto' : undefined }}>
+        <span style={{ marginLeft: isEmployee ? 'auto' : undefined, display: 'flex' }}><ThemeToggle /></span>
+        <div className="relative" style={{ marginLeft: undefined }}>
           <button aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`} className="sg-bell"
             onClick={() => { setShowNotifs(!showNotifs); loadNotifs(); }}>
             {ic(<><path d="M18 16v-5a6 6 0 1 0-12 0v5l-1.7 3h15.4Z" /><path d="M10 21a2.2 2.2 0 0 0 4 0" /></>)}

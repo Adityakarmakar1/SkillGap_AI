@@ -73,31 +73,31 @@ function SkillBadge({ p, name, small }: Any) {
   const cls = `${p}-badge${small ? ` ${p}-badge-sm` : ''}`;
   const box = (bg: string, fg: string, inner: Any) =>
     <span className={cls} style={{ background: bg, color: fg }} aria-hidden>{inner}</span>;
-  if (n.includes('python')) return box('#e8f1fd', '#3776ab',
+  if (n.includes('python')) return box('var(--tint-blue-bg)', 'var(--tint-blue-fg)',
     <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden><path d="M17 4c-4 0-6 1.8-6 5v4h7v2H9c-2.8 0-4 2.6-4 6s1.2 6 4 6h3v-5c0-3 2-5 5-5h6c2.8 0 4-1.8 4-5V9c0-3.2-2-5-6-5Z" fill="#3776ab" />
       <path d="M17 30c4 0 6-1.8 6-5v-4h-7v-2h9c2.8 0 4-2.6 4-6s-1.2-6-4-6h-3v5c0 3-2 5-5 5h-6c-2.8 0-4 1.8-4 5v3c0 3.2 2 5 6 5Z" fill="#f7c948" opacity=".92" />
       <circle cx="14.5" cy="8.5" r="1.4" fill="#fff" /><circle cx="19.5" cy="25.5" r="1.4" fill="#fff" /></svg>);
   if (n === 'javascript' || n === 'js') return box('#f7df1e', '#171233', 'JS');
   if (n === 'typescript' || n === 'ts') return box('#3178c6', '#fff', 'TS');
-  if (n.includes('react')) return box('#e6f7fd', '#0ea5c6',
+  if (n.includes('react')) return box('var(--tint-blue-bg)', 'var(--tint-blue-fg)',
     <svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="#0ea5c6" strokeWidth="1.8" aria-hidden>
       <circle cx="18" cy="18" r="2.6" fill="#0ea5c6" stroke="none" />
       <ellipse cx="18" cy="18" rx="15" ry="6" /><ellipse cx="18" cy="18" rx="15" ry="6" transform="rotate(60 18 18)" />
       <ellipse cx="18" cy="18" rx="15" ry="6" transform="rotate(120 18 18)" /></svg>);
   if (n.includes('next')) return box('#171233', '#fff',
     <span style={{ width: 34, height: 34, borderRadius: '50%', border: '2px solid #fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16 }}>N</span>);
-  if (n.includes('node')) return box('#e9f9ee', '#3c873a',
+  if (n.includes('node')) return box('var(--tint-green-bg)', 'var(--tint-green-fg)',
     <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden><path d="M18 3 31 10.5v15L18 33 5 25.5v-15Z" fill="none" stroke="#3c873a" strokeWidth="2.4" strokeLinejoin="round" />
       <text x="18" y="22.5" textAnchor="middle" fontSize="11" fontWeight="800" fill="#3c873a">JS</text></svg>);
   if (n.includes('fastapi')) return box('#0aa68a', '#fff',
     <svg width="26" height="26" viewBox="0 0 24 24" fill="#fff" aria-hidden><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5Z" /></svg>);
-  if (n.includes('rest') || n.includes('api')) return box('#ede9fe', '#7c3aed',
+  if (n.includes('rest') || n.includes('api')) return box('var(--tint-purple-bg)', 'var(--tint-purple-fg)',
     <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#7c3aed" strokeWidth="2" strokeLinejoin="round" aria-hidden>
       <path d="m12 3 9 5-9 5-9-5Z" fill="#c4b5fd" /><path d="m3 13 9 5 9-5" /><path d="m3 17.5 9 5 9-5" /></svg>);
-  if (n.includes('sql') || n.includes('postgres') || n.includes('mysql') || n.includes('database')) return box('#e0f2fe', '#0284c7', I.db);
-  if (n.includes('docker')) return box('#e3f2fd', '#2496ed', 'Dk');
+  if (n.includes('sql') || n.includes('postgres') || n.includes('mysql') || n.includes('database')) return box('var(--tint-blue-bg)', 'var(--tint-blue-fg)', I.db);
+  if (n.includes('docker')) return box('var(--tint-blue-bg)', 'var(--tint-blue-fg)', 'Dk');
   if (n.includes('aws') || n.includes('cloud')) return box('#fff3e0', '#e8890c', '☁');
-  if (n.includes('llm') || n.includes('ai') || n.includes('ml') || n.includes('rag') || n.includes('agent')) return box('#f3e8ff', '#9333ea', '✦');
+  if (n.includes('llm') || n.includes('ai') || n.includes('ml') || n.includes('rag') || n.includes('agent')) return box('var(--tint-violet-bg)', 'var(--tint-purple-fg)', '✦');
   const grads = ['linear-gradient(135deg,#8b5cf6,#d946ef)', 'linear-gradient(135deg,#0ea5e9,#6366f1)',
     'linear-gradient(135deg,#14b8a6,#22c55e)', 'linear-gradient(135deg,#f59e0b,#ef4444)', 'linear-gradient(135deg,#6366f1,#8b5cf6)'];
   const h = [...String(name || '?')].reduce((a, c) => a + c.charCodeAt(0), 0);
@@ -226,7 +226,7 @@ export function Training({ user, go, params }: Any) {
           sel ? `Go to ${selName || 'this person'} in People` : 'Go to People to choose a person')}>
         <span className="trn-headicon">{I.people}</span>
         <div className="trn-grow"><div className="trn-cardhead"><h2>View a person's plan</h2></div>
-          <p style={{ fontSize: 13.5, color: '#5b5480', marginTop: 2 }}>
+          <p style={{ fontSize: 13.5, color: 'var(--sg-muted)', marginTop: 2 }}>
             {user.role === 'employee' ? 'Your personalised training plan, targeting your biggest gaps first.'
               : 'Choose a team member to see their personalized training plan.'}</p></div>
         {user.role !== 'employee' && <>
@@ -430,7 +430,7 @@ export function Assessments({ user, go, params }: Any) {
             toast(`Assigned to ${e.full_name}`); setAssign(null); setRefresh(x => x + 1); if (r.attempt_id) startAttempt(r.attempt_id);
           } catch (err) { errToast(err); } }, `Assign to ${e.full_name}`)}>
           <span className="asm-ava">{initials(e.full_name)}</span>
-          <span style={{ fontWeight: 600, color: '#241055', fontSize: 14 }}>{e.full_name}</span>
+          <span style={{ fontWeight: 600, color: 'var(--sg-text)', fontSize: 14 }}>{e.full_name}</span>
           <span className="asm-sp" />
           <Btn onClick={async (ev: Any) => { stop(ev); try {
             const r = await post(`/assessments/${assign.id}/assign`, { employee_id: e.id });
@@ -473,7 +473,7 @@ function CreateAssessment({ close, done }: Any) {
         <Field label="Level"><Select value={f.level} onChange={(e: Any) => setF({ ...f, level: e.target.value })}>
           {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{LEVELS[n]}</option>)}</Select></Field></div>
       {qs.map((q, i) => <div key={i} className="asm-qbox">
-        <div className="flex gap-2 items-center flex-wrap"><b className="text-sm" style={{ color: '#241055' }}>Question {i + 1}</b>
+        <div className="flex gap-2 items-center flex-wrap"><b className="text-sm" style={{ color: 'var(--sg-text)' }}>Question {i + 1}</b>
           <Select className="!w-auto" value={q.type} onChange={(e: Any) => setQ(i, { type: e.target.value })}>
             <option value="mcq">Multiple choice</option><option value="scenario">Scenario (written answer)</option></Select>
           {qs.length > 1 && <Btn variant="ghost" onClick={() => setQs(qs.filter((_, j) => j !== i))}>Remove</Btn>}</div>
@@ -756,10 +756,10 @@ export function Roles({ go, params }: Any) {
     {versions && <Modal title={`History — ${versions.role.name}`} onClose={() => setVersions(null)}>
       {versions.rows.length ? <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
         {versions.rows.map((v: Any, i: number) => <li key={i} className="rol-histrow">
-          <span><b style={{ color: '#241055' }}>Version {v.version ?? i + 1}</b>
+          <span><b style={{ color: 'var(--sg-text)' }}>Version {v.version ?? i + 1}</b>
             {v.note ? <span> — {v.note}</span> : ''}
             {v.competencies?.length ? <span> · {v.competencies.length} required skills</span> : ''}</span>
-          <span style={{ color: '#8b82b8', flexShrink: 0 }}>
+          <span style={{ color: 'var(--sg-faint)', flexShrink: 0 }}>
             {v.created_at ? new Date(v.created_at).toLocaleString() : ''}</span></li>)}</ul>
       : <EmptyBox p="rol" title="No earlier versions" />}</Modal>}
     {preview && <Modal title={preview.name} onClose={() => setPreview(null)}>
@@ -769,9 +769,9 @@ export function Roles({ go, params }: Any) {
           className="rol-histrow sg-clickable"
           {...cp(() => { const n = c.skill_name; setPreview(null); go('Skills Library', { skill: n }); },
             `Go to ${c.skill_name} in the Skills Library`)}>
-          <span><b style={{ color: '#241055' }}>{c.skill_name}</b>
+          <span><b style={{ color: 'var(--sg-text)' }}>{c.skill_name}</b>
             {c.mandatory ? <span className="rol-chip rol-chip-ver" style={{ marginLeft: 8 }}>must-have</span> : ''}</span>
-          <span style={{ color: '#8b82b8', flexShrink: 0 }}>{LEVELS[c.required_level] || c.required_level}</span></li>)}
+          <span style={{ color: 'var(--sg-faint)', flexShrink: 0 }}>{LEVELS[c.required_level] || c.required_level}</span></li>)}
       </ul>
       <div className="rol-actions">
         <Btn variant="secondary" onClick={() => setPreview(null)}>Close</Btn>

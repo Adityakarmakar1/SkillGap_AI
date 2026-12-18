@@ -74,14 +74,14 @@ function readiness(e: Any) {
   return { key: 'needs_training', label: 'Needs training', tone: 'red', score };
 }
 const DEPT_STYLES: [RegExp, Any, string, string][] = [
-  [/eng|develop|software|tech/i, I.code, '#ede9fe', '#6d28d9'],
-  [/product|design|ux/i, I.cube, '#e0f2fe', '#0369a1'],
-  [/data|analytics|ml|ai\b/i, I.db, '#ccfbf1', '#0f766e'],
-  [/hr|people|human/i, I.people, '#fce7f3', '#be185d'],
-  [/sales|market|growth/i, I.trend, '#fef3c7', '#b45309'],
-  [/financ|account/i, I.layers, '#dcfce7', '#15803d'],
+  [/eng|develop|software|tech/i, I.code, 'var(--tint-purple-bg)', 'var(--tint-purple-fg)'],
+  [/product|design|ux/i, I.cube, 'var(--tint-blue-bg)', 'var(--tint-blue-fg)'],
+  [/data|analytics|ml|ai\b/i, I.db, 'var(--tint-teal-bg)', 'var(--tint-teal-fg)'],
+  [/hr|people|human/i, I.people, 'var(--tint-pink-bg)', 'var(--tint-pink-fg)'],
+  [/sales|market|growth/i, I.trend, 'var(--tint-amber-bg)', 'var(--tint-amber-fg)'],
+  [/financ|account/i, I.layers, 'var(--tint-green-bg)', 'var(--tint-green-fg)'],
 ];
-const DEPT_FALLBACK: [string, string][] = [['#ede9fe', '#6d28d9'], ['#e0f2fe', '#0369a1'], ['#ccfbf1', '#0f766e'], ['#fef3c7', '#b45309'], ['#fce7f3', '#be185d']];
+const DEPT_FALLBACK: [string, string][] = [['var(--tint-purple-bg)', 'var(--tint-purple-fg)'], ['var(--tint-blue-bg)', 'var(--tint-blue-fg)'], ['var(--tint-teal-bg)', 'var(--tint-teal-fg)'], ['var(--tint-amber-bg)', 'var(--tint-amber-fg)'], ['var(--tint-pink-bg)', 'var(--tint-pink-fg)']];
 function deptStyle(dept: string) {
   const hit = DEPT_STYLES.find(([re]) => re.test(dept || ''));
   if (hit) return { icon: hit[1], bg: hit[2], fg: hit[3] };
@@ -445,7 +445,7 @@ export function EmployeeDetail({ id, user, back, roles = [], go, section }: Any)
 
     {canEdit && <div className="ppl-card ppl-agent sg-clickable" id="ppl-detail-agent" style={{ animationDelay: '.1s' }}
       {...clickProps(() => nav('Agent Activity', asList(runs.data)[0]?.status ? { status: asList(runs.data)[0].status } : {}), 'Go to Agent Activity')}>
-      {head(I.bot, '#ede9fe', '#7c3aed', 'Let the assistant do the legwork',
+      {head(I.bot, 'var(--tint-purple-bg)', 'var(--tint-purple-fg)', 'Let the assistant do the legwork',
         <button className="ppl-btn ppl-btn-primary" disabled={!!busy}
           onClick={async ev => { stop(ev); const res = await act('wf', () => post(`/employees/${id}/agent-workflow`), 'Assistant finished — please review below'); if (res) setWorkflow(res); }}>
           {I.play}{busy === 'wf' ? 'Working…' : 'Run full check'}</button>)}
@@ -472,7 +472,7 @@ export function EmployeeDetail({ id, user, back, roles = [], go, section }: Any)
 
     <div className="ppl-cols">
       <div className="ppl-card" id="ppl-detail-review" style={{ animationDelay: '.16s' }}>
-        {head(I.spark, '#dcfce7', '#16a34a', 'Skills and evidence',
+        {head(I.spark, 'var(--tint-green-bg)', 'var(--tint-green-fg)', 'Skills and evidence',
           <button className="ppl-viewall" onClick={() => nav('Skills Library')}>Skills Library →</button>)}
         <p className="ppl-muted" style={{ marginBottom: 14 }}>“Claimed” is what the resume suggests. “Confirmed” is what you have verified — only confirmed skills count toward readiness.</p>
         {skills.loading ? <div className="ppl-loading" role="status"><span className="ppl-spin">◌</span>Loading skills…</div>
@@ -507,7 +507,7 @@ export function EmployeeDetail({ id, user, back, roles = [], go, section }: Any)
 
       <div className="ppl-stack">
         {canEdit && <div className="ppl-card" id="ppl-detail-documents" style={{ animationDelay: '.22s' }}>
-          {head(I.file, '#e0f2fe', '#0369a1', 'Resume')}
+          {head(I.file, 'var(--tint-blue-bg)', 'var(--tint-blue-fg)', 'Resume')}
           {e.resume_text && <details className="ppl-details" style={{ marginTop: 0, marginBottom: 12 }}>
             <summary>View saved resume text</summary><pre className="ppl-resumeview">{e.resume_text}</pre></details>}
           <textarea rows={5} className="ppl-textarea" placeholder="Paste resume text here…" value={paste}
@@ -531,12 +531,12 @@ export function EmployeeDetail({ id, user, back, roles = [], go, section }: Any)
 
         <div className="ppl-card sg-clickable" id="ppl-detail-gaps" style={{ animationDelay: '.28s' }}
           {...clickProps(() => nav('Skill Gaps', e.department ? { dept: e.department } : {}), 'Go to Skill Gaps for this department')}>
-          {head(I.gap, '#ffe4e6', '#e11d48', 'Gap check against the role')}
+          {head(I.gap, 'var(--tint-rose-bg)', 'var(--tint-rose-fg)', 'Gap check against the role')}
           {gapItems.length ? gapItems.map((g: Any, i: number) => {
             const state = String(g.state || '');
-            const kind = state.match(/met|no_gap|ok/i) ? ['#dcfce7', '#15803d', '✓']
-              : state.match(/unknown|no_info|missing|insufficient/i) ? ['#f1f0f7', '#5b5480', '?']
-              : state.match(/potential|unverified/i) ? ['#fef3c7', '#b45309', '!'] : ['#ffe4e6', '#be123c', '✕'];
+            const kind = state.match(/met|no_gap|ok/i) ? ['var(--tint-green-bg)', 'var(--tint-green-fg)', '✓']
+              : state.match(/unknown|no_info|missing|insufficient/i) ? ['var(--tint-grey-bg)', 'var(--tint-grey-fg)', '?']
+              : state.match(/potential|unverified/i) ? ['var(--tint-amber-bg)', 'var(--tint-amber-fg)', '!'] : ['var(--tint-rose-bg)', 'var(--tint-rose-fg)', '✕'];
             return <div key={i} className="ppl-gapitem sg-clickable" style={{ animationDelay: `${Math.min(i, 10) * 0.05}s` }}
               {...clickProps(() => nav('Skill Gaps', { skill: g.skill_name, ...(e.department ? { dept: e.department } : {}) }),
                 `Go to ${g.skill_name} in Skill Gaps`)}
@@ -555,7 +555,7 @@ export function EmployeeDetail({ id, user, back, roles = [], go, section }: Any)
 
         <div className="ppl-card sg-clickable" id="ppl-detail-plan" style={{ animationDelay: '.34s' }}
           {...clickProps(() => nav('Training Plans', { planEmpId: id }), 'Go to Training Plans for this person')}>
-          {head(I.plan, '#ede9fe', '#7c3aed', 'Training plan', canEdit ?
+          {head(I.plan, 'var(--tint-purple-bg)', 'var(--tint-purple-fg)', 'Training plan', canEdit ?
             <button className="ppl-btn ppl-btn-sm" disabled={!!busy}
               onClick={ev => { stop(ev); act('plan', () => post(`/employees/${id}/learning-plans/generate`), 'Training plan created'); }}>Create plan</button> : null)}
           <PlanList plans={asList(plans.data)} canEdit={canEdit} reload={plans.reload} go={nav} empId={id} />
@@ -563,7 +563,7 @@ export function EmployeeDetail({ id, user, back, roles = [], go, section }: Any)
 
         <div className="ppl-card sg-clickable" id="ppl-detail-assessments" style={{ animationDelay: '.4s' }}
           {...clickProps(() => nav('Assessments', { empId: id }), 'Go to Assessments for this person')}>
-          {head(I.award, '#fef3c7', '#d97706', 'Assessments')}
+          {head(I.award, 'var(--tint-amber-bg)', 'var(--tint-amber-fg)', 'Assessments')}
           {asList(assess.data).length ? <ul className="ppl-assess">{asList(assess.data).map((a: Any, i: number) =>
             <li key={i} className="sg-clickable"
               {...clickProps(() => nav('Assessments', a.skill_name ? { skill: a.skill_name, empId: id } : { empId: id }), 'Go to Assessments')}

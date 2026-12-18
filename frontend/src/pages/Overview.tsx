@@ -24,7 +24,7 @@ const BAR_GRADS = [
   'linear-gradient(180deg,#c084fc,#e879f9)', 'linear-gradient(180deg,#38bdf8,#60a5fa)',
   'linear-gradient(180deg,#2dd4bf,#34d399)', 'linear-gradient(180deg,#fbbf24,#fb923c)',
   'linear-gradient(180deg,#818cf8,#a78bfa)', 'linear-gradient(180deg,#f472b6,#fb7185)'];
-const PILL_BG = ['#f3e8ff', '#e0f2fe', '#ccfbf1', '#fef3c7', '#e0e7ff', '#fce7f3'];
+const PILL_BG = ['var(--tint-violet-bg)', 'var(--tint-blue-bg)', 'var(--tint-teal-bg)', 'var(--tint-amber-bg)', 'var(--tint-indigo-bg)', 'var(--tint-pink-bg)'];
 const AVA_GRADS = ['linear-gradient(135deg,#8b5cf6,#d946ef)', 'linear-gradient(135deg,#0ea5e9,#6366f1)',
   'linear-gradient(135deg,#14b8a6,#22c55e)', 'linear-gradient(135deg,#f59e0b,#ef4444)', 'linear-gradient(135deg,#6366f1,#8b5cf6)'];
 const initials = (n: string) => (n || '?').split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
@@ -108,8 +108,8 @@ export default function Overview({ go, params }: { go: Go; params?: Any }) {
   const needs: Any[] = d.needs_assessment || [];
   const gapIcon = (name: string) => /cloud|aws|azure|gcp/i.test(name) ? I.cloud
     : /data|sql|etl|spark|warehouse/i.test(name) ? I.db : I.spark;
-  const gapBg = ['#fff1f2', '#eff6ff', '#f5f3ff'];
-  const gapFg = ['#e11d48', '#2563eb', P];
+  const gapBg = ['var(--tint-blush-bg)', 'var(--tint-sky-bg)', 'var(--tint-soft-bg)'];
+  const gapFg = ['var(--tint-rose-fg)', 'var(--tint-blue-fg)', 'var(--tint-purple-fg)'];
 
   const line = useMemo(() => {
     if (!points.length) return null;
@@ -197,7 +197,7 @@ export default function Overview({ go, params }: { go: Go; params?: Any }) {
                   {...clickProps(() => go('Skill Gaps', { dept: x.department }), `Go to Skill Gaps for ${x.department}`)}
                   onClick={e => { stop(e); go('Skill Gaps', { dept: x.department }); }}>
                   <div className="ov-bar" style={{ height: `${Math.max(4, pct * 0.82)}%`, background: BAR_GRADS[i % 6], animationDelay: `${i * 0.14}s` }}>
-                    <span className="ov-pill" style={{ background: PILL_BG[i % 6], color: '#3b3470' }}>
+                    <span className="ov-pill" style={{ background: PILL_BG[i % 6], color: 'var(--sg-text)' }}>
                       {deptMode === 'pct' ? `${Math.round(x.avg_alignment)}%` : `${x.employees} ${x.employees === 1 ? 'person' : 'people'}`}</span>
                   </div></div>; })}
             </div>

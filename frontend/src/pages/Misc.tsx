@@ -155,7 +155,7 @@ function TrainingDonut({ emps }: Any) {
     <div className="rep-legend">
       <div><i style={{ background: '#7c3aed' }} />Completed<b>{donePct}%</b></div>
       <div><i style={{ background: '#a78bfa' }} />In Progress<b>{pct(stats.prog)}%</b></div>
-      <div><i style={{ background: '#ddd6fe' }} />Not Started<b>{pct(stats.not)}%</b></div>
+      <div><i style={{ background: 'var(--sg-track)' }} />Not Started<b>{pct(stats.not)}%</b></div>
     </div></div>;
 }
 
@@ -184,7 +184,7 @@ function ReportArt({ kind, emps }: Any) {
   if (kind === 'donut') return <TrainingDonut emps={emps} />;
   return <div className="rep-assess-art" aria-hidden>
     <div className="rep-assess-bars">{[30, 48, 66, 86].map((h, i) =>
-      <span key={i} className="rep-bar" style={{ height: h, width: 26, background: ['#ddd6fe', '#c4b5fd', '#a78bfa', '#8b5cf6'][i], animationDelay: `${i * 0.1}s` }} />)}</div>
+      <span key={i} className="rep-bar" style={{ height: h, width: 26, background: ['var(--sg-track)', '#c4b5fd', '#a78bfa', '#8b5cf6'][i], animationDelay: `${i * 0.1}s` }} />)}</div>
     <div className="rep-assess-rows">
       {[['ok', '✓'], ['ok', '✓'], ['warn', '!']].map(([c, m], i) =>
         <span key={i} className="rep-assess-row">
@@ -500,8 +500,8 @@ export function HowItWorks({ go, params }: Any) {
               <span className="how-range how-r-red">&lt; 55%</span><span>Needs training — significant gaps</span></div>
             <div className="how-traffic-row sg-clickable"
               {...innerClick(() => go('People', { people: 'pending' }), 'See people with not enough information yet')}>
-              <i style={{ background: '#cbd5e1' }} />
-              <span className="how-range" style={{ background: '#f1f5f9', color: '#64748b' }}>Unknown</span>
+              <i style={{ background: 'var(--sg-track)' }} />
+              <span className="how-range" style={{ background: 'var(--tint-grey-bg)', color: 'var(--tint-grey-fg)' }}>Unknown</span>
               <span>Not enough information yet</span></div>
           </div>
         </div>
