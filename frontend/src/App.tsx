@@ -96,7 +96,7 @@ export default function App() {
       get(`/employees?q=${encodeURIComponent(q.trim())}`).then(r => setResults(asList(r).slice(0, 6))).catch(() => setResults([])), 250);
   };
 
-  return <div className="sg-shell">
+  return <div className="sg-appshell">
     {menu && <div className="sg-scrim" onClick={() => setMenu(false)} />}
     <aside className={`sg-side ${menu ? 'open' : ''}`}>
       <div className="sg-brand">{LOGO}<div><b>SkillGap AI</b><small>Workforce Skill Intelligence</small></div></div>

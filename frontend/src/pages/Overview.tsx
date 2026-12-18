@@ -53,7 +53,7 @@ function HeroArt() {
   return <svg className="ov-art" viewBox="0 0 560 250" aria-hidden>
     <defs>
       <linearGradient id="ovSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#dbeafe" stopOpacity=".0" />
-        <stop offset="1" stopColor="#fde68a" stopOpacity=".35" /></linearGradient>
+        <stop offset="1" stopColor="#fde68a" stopOpacity=".16" /></linearGradient>
       <linearGradient id="ovBar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#a78bfa" /><stop offset="1" stopColor="#6d28d9" /></linearGradient>
       <linearGradient id="ovBar2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#93c5fd" /><stop offset="1" stopColor="#6366f1" /></linearGradient>
     </defs>
@@ -72,7 +72,11 @@ function HeroArt() {
     {person(196, 168, '#3b82f6', '#334155')}
     {person(312, 112, '#7c3aed', '#1e1b4b')}
     {person(404, 76, '#f59e0b', '#292524')}
-    <g fill="#22c55e" opacity=".85"><ellipse cx="528" cy="222" rx="34" ry="20" /><ellipse cx="500" cy="234" rx="26" ry="15" /></g>
+    <g aria-hidden><path d="M452 250 C 478 214, 516 208, 560 226 L560 250Z" fill="#7fae7a" opacity=".38" />
+      <path d="M492 250 C 512 224, 540 220, 560 232 L560 250Z" fill="#5f9271" opacity=".45" />
+      <g fill="#6d9e72" opacity=".55"><ellipse cx="534" cy="216" rx="17" ry="8" transform="rotate(-28 534 216)" />
+      <ellipse cx="548" cy="230" rx="14" ry="7" transform="rotate(-14 548 230)" />
+      <ellipse cx="518" cy="228" rx="12" ry="6" transform="rotate(-38 518 228)" /></g></g>
   </svg>;
 }
 
